@@ -544,7 +544,8 @@ static int avc_claim(void) {
     }
     return 1;
 }
-/* What the live feed is doing, for the PC app: rewritten every second while it runs.
+/* What the live feed is doing, for the PC app: rewritten every second while it runs. taken: pictures copied from
+ * the receiver; missed: published but not taken, queue_full of them because the encoder loop was behind.
  * state is starting, live, stopped, ended:<why> or error:<what>. */
 static n3_stream feed;
 static const char *feed_end = "error:encoder"; /* how avc_run ended, when it ran as the live feed */
@@ -552,9 +553,10 @@ static void feed_status(const char *state) {
     int fd = open(FEED_STATUS ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
     if (fd < 0)
         return;
-    int ok = dprintf(fd, "feed_pid=%d\nfeed_state=%s\nfeed_reader=%d\nfeed_sent=%u\nfeed_dropped=%u\nfeed_bytes=%llu\n",
+    int ok = dprintf(fd, "feed_pid=%d\nfeed_state=%s\nfeed_reader=%d\nfeed_sent=%u\nfeed_dropped=%u\nfeed_bytes=%llu\n"
+                     "feed_taken=%u\nfeed_missed=%u\nfeed_queue_full=%u\n",
                      (int)getpid(), state, feed.q && feed.client >= 0, feed.sent, feed.dropped,
-                     (unsigned long long)feed.bytes);
+                     (unsigned long long)feed.bytes, cap.raws.tail, cap.raws.lost, cap.raws.full);
     if (!close(fd) && ok > 0)
         rename(FEED_STATUS ".tmp", FEED_STATUS);
 }
@@ -881,8 +883,9 @@ static int avc_run(int synth, int wide, int osd, int port, unsigned seconds) {
     if (capturing)
         pthread_join(cap.thread, NULL);
     if (port) {
-        fprintf(stderr, "AVC stream port=%d readers=%u sent=%u dropped=%u bytes=%llu lost=%u end=%s\n", abs(port),
-                feed.clients, feed.sent, feed.dropped, (unsigned long long)feed.bytes, cap.raws.lost, why);
+        fprintf(stderr, "AVC stream port=%d readers=%u sent=%u dropped=%u bytes=%llu taken=%u lost=%u full=%u end=%s\n", abs(port),
+                feed.clients, feed.sent, feed.dropped, (unsigned long long)feed.bytes, cap.raws.tail,
+                cap.raws.lost, cap.raws.full, why);
         feed_end = !strcmp(why, "saved") ? "stopped" : why;
         feed_status(feed_end); /* before the PC sees the end: closing the encoder takes a while */
         stream_close(&feed);
