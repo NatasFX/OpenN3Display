@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 from . import __app_name__, __version__, update
 from .analog import AnalogController
+from .cleanfeed import ADDRESS, FEED_NAME, FeedRelay, player_command
 from .config import StreamConfig, load_settings, save_settings
 from .device import DeviceController, stop_bundled_adb_server
 from .diagnostics import RotatingLogWriter, export_support_bundle, log_file_path
@@ -32,12 +33,13 @@ from .hotkey import GlobalHotkey
 from .install import MIN_BATTERY, Goggles, Installer, Outcome, steps
 from .state import AppState, DeviceTaskRunner, StateMachine
 from .streamer import StreamStats, StreamWorker
-from .ui.pages import AnalogPage, DevicePage, LogsPage, Page, SidePanel, StreamPage
+from .paths import find_ffplay
+from .ui.pages import AnalogPage, DevicePage, FeedPage, LogsPage, Page, SidePanel, StreamPage
 from .ui.theme import BG, Theme, make_dpi_aware
 from .ui.widgets import Button, Text
 from .usb_state import UsbState, goggles_on_usb
 
-PAGES = ("Analog", "Stream", "Device", "Logs")
+PAGES = ("Analog", "Stream", FEED_NAME, "Device", "Logs")
 WATCH_MS = 1500
 CLIPS_DIR = Path.home() / "Videos" / "OpenN3Display"
 
@@ -99,12 +101,14 @@ class OpenN3DisplayApp(tk.Tk):
             self._log(f"WARNING: {warn}")
         self._stats_queue: queue.Queue[StreamStats] = queue.Queue(maxsize=16)
         self._stream_worker: StreamWorker | None = None
+        self._feed_relay: FeedRelay | None = None
         self._started_device = False
         self._fsm = StateMachine()
         self._tasks = DeviceTaskRunner(self._fsm, on_bg_error=self._log)
         self._hotkey = GlobalHotkey()
 
         self.m = Model()
+        self.m.ffplay = bool(find_ffplay())
         self._page = "Analog"
         self._recent_log: list[str] = []
         self._status_epoch = 0  # a reading started before the last change is dropped
@@ -173,8 +177,9 @@ class OpenN3DisplayApp(tk.Tk):
         self._analog.choose("R", 5)
         self._stream = StreamPage(self._holder, t, self._act, self._change_settings, self.cfg, monitor_count())
         self._logs = LogsPage(self._holder, t, self._act, self._on_read_goggles_logs)
+        self._feed_page = FeedPage(self._holder, t, self._act)
         self._pages: dict[str, Page] = {
-            "Analog": self._analog, "Stream": self._stream,
+            "Analog": self._analog, "Stream": self._stream, FEED_NAME: self._feed_page,
             "Device": DevicePage(self._holder, t, self._act), "Logs": self._logs,
         }
 
@@ -307,6 +312,12 @@ class OpenN3DisplayApp(tk.Tk):
             latest = self._stats_queue.get_nowait()
         if latest is not None:
             self._stream.show_stats(latest)
+        relay = self._feed_relay
+        if relay is not None:
+            if relay.running:
+                self._feed_page.show_stats(relay.stats())
+            elif self.m.feed and self._fsm.is_idle:
+                self._feed_ended()  # the goggles closed the feed, or the cable is out
 
     def _register_global_hotkey(self) -> None:
         """Ctrl+Alt+S starts and stops the stream, also inside a full-screen game."""
@@ -354,6 +365,10 @@ class OpenN3DisplayApp(tk.Tk):
             "bars": self._on_analog_bars,
             "record": self._on_analog_record,
             "copy_clip": self._on_analog_copy_clip,
+            "feed": self._on_feed_start,
+            "feed_stop": self._on_feed_stop,
+            "feed_copy": self._on_feed_copy,
+            "feed_preview": self._on_feed_preview,
             "open_clips": lambda: self._open_folder(CLIPS_DIR),
             "open_logs": lambda: self._open_folder(log_file_path().parent),
             "clear_logs": self._logs.clear,
@@ -479,11 +494,17 @@ class OpenN3DisplayApp(tk.Tk):
         if live.running and live.channel and live.channel != m.live.channel:
             self._analog.choose(live.channel[0], int(live.channel[1:]))
         m.live, m.dji_screen = live, dji_screen
+        if m.feed and not live.running:
+            self._feed_drop()
+            self._notify(f"{FEED_NAME} stopped", "Analog was closed on the goggles.", page=FEED_NAME)
 
     def _forget_goggles(self) -> None:
         m = self.m
         self._lost = 0
         m.goggles, m.live, m.dji_screen, m.fast_ready = None, Live(), None, False
+        if m.feed:
+            self._feed_drop()
+            self._notify(f"{FEED_NAME} stopped", "The goggles are no longer connected.", page=FEED_NAME)
         if m.setup in ("review", "battery"):
             m.setup = ""
         if m.uninstall == "ask":
@@ -753,7 +774,7 @@ class OpenN3DisplayApp(tk.Tk):
     # ------------------------------------------------------------ Analog --
 
     def _analog_op(self, busy: str, badge: str, call: Callable[[AnalogController], tuple[bool, str]], failed: str,
-                   after: Callable[[], None] | None = None) -> None:
+                   after: Callable[[], None] | None = None, page: str = "Analog") -> None:
         """Run one Analog command, then show what the goggles are doing."""
         cfg = self.cfg
         self.m.analog_busy = busy
@@ -771,7 +792,7 @@ class OpenN3DisplayApp(tk.Tk):
                     on = self.m.live
                     if busy == "tune" and on.running and on.channel:
                         self._analog.choose(on.channel[0], int(on.channel[1:]))
-                    self._notify(failed, last_line(msg), page="Analog")
+                    self._notify(failed, last_line(msg), page=page)
                 elif after is not None:
                     after()
 
@@ -799,6 +820,7 @@ class OpenN3DisplayApp(tk.Tk):
         self._analog_op("start", "Starting Analog", lambda c: c.start_analog(band=band, ch=ch), "Analog didn't start")
 
     def _on_analog_stop(self) -> None:
+        self._feed_drop()
         self._analog_op("stop", "Stopping Analog", lambda c: c.stop_analog(), "Analog didn't stop cleanly")
 
     def _on_analog_bars(self) -> None:
@@ -844,6 +866,80 @@ class OpenN3DisplayApp(tk.Tk):
                 self._notify("No clips yet", "There are no recordings on the goggles.", page="Analog")
 
         self._analog_op("copy", "Copying the last clip", copy, "The clip wasn't copied", after=after)
+
+    # -------------------------------------------------------- Clean Feed --
+
+    def _feed_drop(self) -> None:
+        """Stop this PC's end of the feed. The goggles' end is stopped by whoever calls this, or ends
+        by itself once nobody reads it."""
+        relay, self._feed_relay = self._feed_relay, None
+        if relay is not None:
+            relay.stop()
+        self.m.feed = False
+        self._feed_page.clear_stats()
+
+    def _on_feed_start(self) -> None:
+        if self.m.feed or not self._fsm.is_idle:
+            return
+        wide: list[bool] = []
+
+        def start(ctl: AnalogController) -> tuple[bool, str]:
+            ok, msg = ctl.start_feed()
+            if not ok:
+                return False, msg
+            relay = FeedRelay()
+            ok, why = relay.start()
+            if not ok:
+                ctl.stop_feed()
+                return False, why
+            self._feed_relay = relay
+            wide.append(msg == "wide")
+            return True, ""
+
+        def after() -> None:
+            self._set(feed=True, feed_wide=bool(wide and wide[0]))
+
+        self._analog_op("feed", f"Starting {FEED_NAME}", start, f"{FEED_NAME} didn't start", after=after, page=FEED_NAME)
+
+    def _on_feed_stop(self) -> None:
+        if not self.m.feed:
+            return
+        self._feed_drop()
+        self._analog_op("feed", f"Stopping {FEED_NAME}", lambda c: (c.stop_feed()[0], f"{FEED_NAME} may still be "
+                        "running on the goggles. It ends by itself within half a minute."),
+                        f"{FEED_NAME} didn't stop cleanly", page=FEED_NAME)
+
+    def _feed_ended(self) -> None:
+        """The feed stopped without being asked to: find out why and say so."""
+        self._feed_drop()
+        reason: list[str] = []
+
+        def ask(ctl: AnalogController) -> tuple[bool, str]:
+            reason.append(ctl.stop_feed()[1])
+            return True, ""
+
+        def after() -> None:
+            why = reason[0] if reason else ""
+            if not why:
+                why = ("The connection to the goggles was lost. Check the USB cable." if self.m.live.running
+                       else "Analog was closed on the goggles.")
+            self._notify(f"{FEED_NAME} stopped", why, page=FEED_NAME)
+
+        self._analog_op("feed", f"{FEED_NAME} ended", ask, f"{FEED_NAME} stopped", after=after, page=FEED_NAME)
+
+    def _on_feed_copy(self) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(ADDRESS)
+
+    def _on_feed_preview(self) -> None:
+        ffplay = find_ffplay()
+        if not ffplay or not self.m.feed:
+            return
+        try:
+            subprocess.Popen(player_command(ffplay, self.m.feed_wide), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            self._notify("The preview didn't open", str(exc), page=FEED_NAME)
 
     # ------------------------------------------------------------ Stream --
 
@@ -1307,6 +1403,8 @@ class OpenN3DisplayApp(tk.Tk):
             return
         self._hotkey.stop()
         self._stop_worker()
+        if self._feed_relay is not None:  # the goggles end their side once nobody reads it
+            self._feed_drop()
         if self._tasks.has_active_exclusive:
             last = "bringing the DJI screen back" if self._streaming else f"finishing first ({self._fsm.label})"
             self.title(f"{__app_name__}: {last}")

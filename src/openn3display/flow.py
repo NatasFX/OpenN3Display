@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from . import __version__, package_check
+from .cleanfeed import ADDRESS, FEED_NAME, PLAYER_OPTIONS
 from .install import MIN_BATTERY, Goggles, Outcome, Step
 from .stream_checks import ANALOG_IS_ON, CHECKS
 from .usb_state import UsbState
@@ -124,7 +125,10 @@ class Model:
     encoders: tuple[str, ...] | None = None  # None: not checked yet
 
     live: Live = Live()
-    analog_busy: str = ""  # start, stop, bars, scan, copy, tune or record
+    analog_busy: str = ""  # start, stop, bars, scan, copy, tune, record or feed
+    feed: bool = False  # the Analog picture is being sent to this PC (cleanfeed.py)
+    feed_wide: bool = False  # the camera is 16:9: the 640-wide picture is to be shown that wide
+    ffplay: bool = False  # a player for the preview button was found on this PC
     pc_files: bool = False  # copying the files for use with this PC only
     uninstall: Literal["", "ask", "run"] = ""
     dji_screen: bool | None = None
@@ -157,7 +161,8 @@ class Model:
 def allowed(m: Model, action: str) -> bool:
     """Whether a button may be used now. Leaving, reading and stopping always work."""
     if action in ("home", "stream_back", "uninstall_no", "report", "stop_stream", "scan_close", "notice_close",
-                  "open_logs", "open_clips", "clear_logs", "app_update_check", "app_update_later", "open_releases"):
+                  "open_logs", "open_clips", "clear_logs", "app_update_check", "app_update_later", "open_releases",
+                  "feed_copy", "feed_preview"):
         return True
     if action == "app_update" and m.app_update in ("checking", "downloading"):
         return False
@@ -518,11 +523,57 @@ def tuner_note(m: Model) -> str:
             "copy": "Copying the last clip to this PC.",
             "tune": "Changing channel.",
             "record": "Asking the recorder.",
+            "feed": f"Switching {FEED_NAME}.",
         }[m.analog_busy]
     if m.live.running:
         signal = f"Signal {m.live.signal_db} dB. ".replace("-", "−") if m.live.signal_db is not None else ""
         return signal + "Pick a channel to switch right away."
     return "Analog is off"
+
+
+# ------------------------------------------------------------------ Clean Feed
+
+FEED_SUB = ("Sends the Analog picture to this PC while you fly, without the menu and the on-screen text. "
+            "Use it in OBS or any player.")
+# In OBS: Sources, +, Media Source. These are the fields to fill in.
+FEED_OBS = (
+    "Add a Media Source and clear Local File.",
+    f"Input: {ADDRESS}",
+    "Input Format: h264",
+    f"FFmpeg Options: {PLAYER_OPTIONS}",
+    "Clear Restart playback when source becomes active, and tick Use hardware decoding when available.",
+)
+FEED_OBS_NOTE = ("A Media Source can add about half a second. For the shortest delay, open the preview and capture "
+                 "its window in OBS instead.")
+
+
+@dataclass(frozen=True)
+class FeedHero:
+    """The top card of the feed's page: wording and what its button does."""
+
+    title: str
+    sub: str
+    button: str
+    action: str
+    enabled: bool
+
+
+def feed_hero(m: Model) -> FeedHero:
+    if m.analog_busy == "feed":
+        return FeedHero("One moment", "The goggles are switching the feed.", f"Stop {FEED_NAME}" if m.feed else
+                        f"Start {FEED_NAME}", "feed_stop" if m.feed else "feed", False)
+    if m.feed:
+        shape = "16:9" if m.feed_wide else "4:3"
+        return FeedHero(f"{FEED_NAME} is on",
+                        f"The picture is 640 wide, as received, and meant to be shown {shape}. "
+                        "Recording to MP4 on the goggles waits until you stop this; AVI still works.",
+                        f"Stop {FEED_NAME}", "feed_stop", True)
+    if m.goggles is None:
+        return FeedHero(FEED_NAME, "Connect the goggles first.", f"Start {FEED_NAME}", "feed", False)
+    if not m.live.running:
+        return FeedHero(FEED_NAME, "Start Analog first, on the Analog page. " + FEED_SUB, f"Start {FEED_NAME}", "feed",
+                        False)
+    return FeedHero(FEED_NAME, FEED_SUB, f"Start {FEED_NAME}", "feed", not m.working)
 
 
 # ------------------------------------------------------------------ Stream

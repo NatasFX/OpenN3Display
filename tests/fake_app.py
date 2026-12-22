@@ -22,6 +22,8 @@ def headless_app(state: AppState = AppState.IDLE):
     fake._status_epoch = fake._lost = fake._ticks = 0
     fake._restart_boot_id, fake._restart_since = "", 0.0
     fake._stream_worker, fake._started_device = None, False
+    fake._feed_relay = None
+    fake._feed_page = type("Page", (), {"clear_stats": lambda self: None, "show_stats": lambda self, s: None})()
     fake._recent_log = []
     fake._log = fake.logged.append
     fake._render = lambda: None

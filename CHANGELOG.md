@@ -2,6 +2,14 @@
 
 All notable changes to **OpenN3Display** are documented in this file.
 
+## [Unreleased]
+
+- **Clean Feed: the Analog picture live on the PC over USB, for OBS or any player (`n3_feed.h`, `n3_stream.h`, `cleanfeed.py`).**
+  - New **Clean Feed** page next to **Stream**: one button starts and stops it, and the page shows the address (`tcp://127.0.0.1:5573`), the OBS settings, the pictures per second that arrive and the players connected. See [docs/CLEAN_FEED.md](docs/CLEAN_FEED.md).
+  - The goggles encode the received picture without menu or status line at its own size (640x480 NTSC, 640x576 PAL, H.264 High, about 8 Mbit/s, a key picture every 30) with the hardware encoder, beside the running session. Live on N3 next to the camera on R1: 48 to 57 of 60 pictures a second sent, the session stayed at 60 fps, arrival to screen 0.1 to 2.4 ms longer. Scaling to 1080p on the goggles first reached only 24 pictures a second, so the PC scales.
+  - The stream never holds the goggles back: the sink does not block, a slow reader loses pictures up to the next key picture, and the worker ends by itself after 30 s without a reader or 10 s without a picture.
+  - One encoder, one user: MP4 recording and Clean Feed refuse each other with a clear message (`avc.lock`); AVI recording is allowed beside the feed, and the goggles' record button falls back to AVI while the feed is on (not tried on the goggles yet).
+
 ## [0.6.3] — (2026-12-21)
 
 - **Analog: lower glass-to-glass latency (`40–50 ms`) & stutter elimination (`s2_sdr_daemon`, `n3_analog_disp`).**

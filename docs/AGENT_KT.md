@@ -296,3 +296,9 @@ Merged on `dev` after v0.6.2 and tested on the PC only (ANALOG_RESEARCH §39.7).
    - [ ] A change to another channel with a camera on it: `recalibrating` some 9 s later, or none if its phase fits.
    - [ ] Ultra on a signal too weak to measure a phase: Standard locks by counting (simulated display only so far).
    - [ ] A PAL camera: Standard and Ultra at 50.0 fps, the LCD stays at 60 Hz and no `LCDPHASE locked`.
+8. **Clean Feed** (`n3_feed.h`, `n3_stream.h`, `n3_avc.h` `--avc-stream`, `cleanfeed.py`; [CLEAN_FEED.md](CLEAN_FEED.md))
+   - [x] Start, stream and stop from the app's button; three players at once; 640x480 H.264 decodes; session at 60 fps (N3, NTSC, 2026-12-22).
+   - [ ] PAL (640x576), and a camera that changes video system while the feed is on.
+   - [ ] AVI recording beside the feed with an SD card, and the goggles' record button falling back to AVI with its message.
+   - [ ] OBS Media Source with the documented settings.
+   - [ ] Camera-to-PC delay, filmed at 240 fps. Renderer `lat_us` with and without the feed in QUAD4R and DUAL (0.1 to 2.4 ms so far).
