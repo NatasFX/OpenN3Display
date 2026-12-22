@@ -17,6 +17,8 @@ it to `tcp://127.0.0.1:5573` on this PC.
 3. Click **Stop Clean Feed** when you are done. Stopping Analog, closing the app or pulling the cable
    also ends it.
 
+<img src="images/app-clean-feed-off.png" alt="The Clean Feed page before the feed is started" width="70%">
+
 ## What you get
 
 | | |
