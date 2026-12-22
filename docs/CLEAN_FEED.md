@@ -77,7 +77,7 @@ While Clean Feed is on:
 - **The PC picture is later than the goggles' picture.** How much has not been measured from camera to
   screen, and an OBS Media Source can add about half a second. Do not fly by the PC screen.
 - **It is the received picture:** 640 columns, no sound, no menu or HUD. Noise and lost sync show as they are.
-- **It needs the USB cable and the app open.** Closing the app stops it.
+- **The app has to stay open.** Closing it stops the feed.
 - **A change of video system or picture preset ends it.** Start it again.
 
 ## Messages
