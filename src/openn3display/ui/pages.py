@@ -500,6 +500,18 @@ class FeedPage(Page):
             Text(number, unit, theme.bold, fg=SUB).pack(side="left", anchor="s", padx=(px(6), 0), pady=(0, px(4)))
             Text(inner, label, theme.small, fg=SUB).pack(anchor="w")
 
+        self.record, r = self._panel(18)
+        self._record_action = "feed_record"
+        self.record_button = small_button(r, theme, "Record", lambda: act(self._record_action))
+        self.record_button.pack(side="right", padx=(px(8), 0))
+        small_button(r, theme, "Open folder", lambda: act("open_clips")).pack(side="right", padx=(px(8), 0))
+        words = frame(r)
+        words.pack(side="left", fill="x", expand=True, padx=(0, px(8)))
+        self.record_title = Text(words, "", theme.bold, wrap=True)
+        self.record_title.pack(anchor="w", fill="x")
+        self.record_sub = Text(words, "", theme.small, fg=SUB, wrap=True)
+        self.record_sub.pack(anchor="w", fill="x")
+
         self.where, w = self._panel(18)
         line = frame(w)
         line.pack(fill="x")
@@ -524,16 +536,26 @@ class FeedPage(Page):
         for label in self.stats.values():
             label.configure(text="–")
 
+    def show_recording(self, m: Model) -> None:
+        card = flow.record_card(m)
+        self._record_action = card.action
+        self.record_title.configure(text=card.title, fg=TONES.get(card.tone, FG))
+        self.record_sub.configure(text=card.sub)
+        self.record_button.update_button(text=card.button, enabled=card.enabled,
+                                         kind="warn" if card.action == "feed_record_stop" else "ghost")
+
     def show(self, m: Model, cfg: StreamConfig) -> None:
         if not self._present(m, None):
             return
+        self.show_recording(m)
         hero = flow.feed_hero(m)
         self._hero_action = hero.action
         self.title.configure(text=hero.title)
         self.sub.configure(text=hero.sub)
         self.start.update_button(text=hero.button, enabled=hero.enabled, kind="ghost" if m.feed else "main")
         self.preview.update_button(enabled=m.feed and m.ffplay)
-        stack([(self.hero, True), (self.live, m.feed), (self.where, True)], self.theme.px(GAP))
+        stack([(self.hero, True), (self.live, m.feed), (self.record, m.feed or m.feed_rec is not None), (self.where, True)],
+              self.theme.px(GAP))
 
 
 # ------------------------------------------------------------------ Device

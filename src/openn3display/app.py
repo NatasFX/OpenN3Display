@@ -27,6 +27,7 @@ from .cleanfeed import ADDRESS, FEED_NAME, FeedRelay, player_command
 from .config import StreamConfig, load_settings, save_settings
 from .device import DeviceController, stop_bundled_adb_server
 from .diagnostics import RotatingLogWriter, export_support_bundle, log_file_path
+from .feedrecord import FeedRecorder
 from .flow import Live, Model, Strip, app_update_notice, device_rows, last_line, side
 from .gpu_probe import detect_best_encoder
 from .hotkey import GlobalHotkey
@@ -102,6 +103,7 @@ class OpenN3DisplayApp(tk.Tk):
         self._stats_queue: queue.Queue[StreamStats] = queue.Queue(maxsize=16)
         self._stream_worker: StreamWorker | None = None
         self._feed_relay: FeedRelay | None = None
+        self._feed_recorder: FeedRecorder | None = None  # until its file is complete
         self._started_device = False
         self._fsm = StateMachine()
         self._tasks = DeviceTaskRunner(self._fsm, on_bg_error=self._log)
@@ -318,6 +320,7 @@ class OpenN3DisplayApp(tk.Tk):
                 self._feed_page.show_stats(relay.stats())
             elif self.m.feed and self._fsm.is_idle:
                 self._feed_ended()  # the goggles closed the feed, or the cable is out
+        self._show_recording()
 
     def _register_global_hotkey(self) -> None:
         """Ctrl+Alt+S starts and stops the stream, also inside a full-screen game."""
@@ -369,6 +372,8 @@ class OpenN3DisplayApp(tk.Tk):
             "feed_stop": self._on_feed_stop,
             "feed_copy": self._on_feed_copy,
             "feed_preview": self._on_feed_preview,
+            "feed_record": self._on_feed_record,
+            "feed_record_stop": self._on_feed_record_stop,
             "open_clips": lambda: self._open_folder(CLIPS_DIR),
             "open_logs": lambda: self._open_folder(log_file_path().parent),
             "clear_logs": self._logs.clear,
@@ -875,6 +880,7 @@ class OpenN3DisplayApp(tk.Tk):
         relay, self._feed_relay = self._feed_relay, None
         if relay is not None:
             relay.stop()
+        self._on_feed_record_stop()
         self.m.feed = False
         self._feed_page.clear_stats()
 
@@ -897,6 +903,8 @@ class OpenN3DisplayApp(tk.Tk):
             return True, ""
 
         def after() -> None:
+            if self._feed_recorder is None:
+                self.m.feed_rec = None  # the last recording's result has been seen by now
             self._set(feed=True, feed_wide=bool(wide and wide[0]))
 
         self._analog_op("feed", f"Starting {FEED_NAME}", start, f"{FEED_NAME} didn't start", after=after, page=FEED_NAME)
@@ -940,6 +948,38 @@ class OpenN3DisplayApp(tk.Tk):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as exc:
             self._notify("The preview didn't open", str(exc), page=FEED_NAME)
+
+    def _on_feed_record(self) -> None:
+        relay = self._feed_relay
+        if relay is None or not self.m.feed or self._feed_recorder is not None:
+            return
+        recorder = FeedRecorder(CLIPS_DIR, self.m.feed_wide)
+        ok, why = recorder.start()
+        if not ok:
+            self._notify("The recording didn't start", why, page=FEED_NAME)
+            return
+        self._feed_recorder = relay.recorder = recorder
+        if not relay.running:  # it ended a moment ago and would not end the recording any more
+            recorder.stop()
+        self._set(feed_rec=recorder.stats())
+
+    def _on_feed_record_stop(self) -> None:
+        """Only asks. The file is completed by the recorder's own thread, and _show_recording sees it."""
+        if self._feed_recorder is not None:
+            self._feed_recorder.stop()
+
+    def _show_recording(self) -> None:
+        recorder = self._feed_recorder
+        if recorder is None:
+            return
+        self.m.feed_rec = now = recorder.stats()
+        if now.over:
+            self._feed_recorder = None
+            if self._feed_relay is not None:
+                self._feed_relay.recorder = None
+            self._log(f"{FEED_NAME} recording: {now.state}, {now.seconds:.1f} s, {now.path or 'no file'}"
+                      f"{f', {now.lost} pictures lost' if now.lost else ''}. {now.why}".rstrip())
+        self._feed_page.show_recording(self.m)
 
     # ------------------------------------------------------------ Stream --
 
@@ -1416,7 +1456,8 @@ class OpenN3DisplayApp(tk.Tk):
     def _wait_closed(self) -> None:
         """Close once the last task has ended. Waiting here for its thread could block both:
         a worker's after() returns only when this thread has handled it."""
-        if self._tasks.has_active_exclusive:
+        recorder = self._feed_recorder
+        if self._tasks.has_active_exclusive or (recorder is not None and not recorder.stats().over):
             if self._tasks.has_active_critical or time.monotonic() < self._close_by:
                 self.after(50, self._wait_closed)  # not _safe_after: that one is off while closing
                 return

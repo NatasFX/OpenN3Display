@@ -8,6 +8,7 @@ from typing import Literal
 
 from . import __version__, package_check
 from .cleanfeed import ADDRESS, FEED_NAME, PLAYER_OPTIONS
+from .feedrecord import RecordStats
 from .install import MIN_BATTERY, Goggles, Outcome, Step
 from .stream_checks import ANALOG_IS_ON, CHECKS
 from .usb_state import UsbState
@@ -128,6 +129,7 @@ class Model:
     analog_busy: str = ""  # start, stop, bars, scan, copy, tune, record or feed
     feed: bool = False  # the Analog picture is being sent to this PC (cleanfeed.py)
     feed_wide: bool = False  # the camera is 16:9: the 640-wide picture is to be shown that wide
+    feed_rec: RecordStats | None = None  # the recording of the feed on this PC, or how the last one ended
     ffplay: bool = False  # a player for the preview button was found on this PC
     pc_files: bool = False  # copying the files for use with this PC only
     uninstall: Literal["", "ask", "run"] = ""
@@ -162,7 +164,7 @@ def allowed(m: Model, action: str) -> bool:
     """Whether a button may be used now. Leaving, reading and stopping always work."""
     if action in ("home", "stream_back", "uninstall_no", "report", "stop_stream", "scan_close", "notice_close",
                   "open_logs", "open_clips", "clear_logs", "app_update_check", "app_update_later", "open_releases",
-                  "feed_copy", "feed_preview"):
+                  "feed_copy", "feed_preview", "feed_record", "feed_record_stop"):
         return True
     if action == "app_update" and m.app_update in ("checking", "downloading"):
         return False
@@ -574,6 +576,49 @@ def feed_hero(m: Model) -> FeedHero:
         return FeedHero(FEED_NAME, "Start Analog first, on the Analog page. " + FEED_SUB, f"Start {FEED_NAME}", "feed",
                         False)
     return FeedHero(FEED_NAME, FEED_SUB, f"Start {FEED_NAME}", "feed", not m.working)
+
+
+@dataclass(frozen=True)
+class RecordCard:
+    """The feed's recording on this PC: wording and what its button does."""
+
+    title: str
+    sub: str
+    button: str
+    action: str
+    enabled: bool = True
+    tone: str = ""  # "red" while it records, "amber" when something went wrong
+
+
+def _clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}" if s >= 3600 else f"{s // 60}:{s % 60:02}"
+
+
+def record_card(m: Model) -> RecordCard:
+    r = m.feed_rec
+    start = ("Record", "feed_record", m.feed)
+    if r is None:
+        return RecordCard("Record on this PC", "Saves the picture as an MP4 in your Videos folder, under OpenN3Display. "
+                          "Players and OBS keep running.", *start)
+    file = f"{r.path.name}, {r.size / 1e6:.0f} MB" if r.path else ""
+    slow = " The disk was too slow at times, so pictures are missing." if r.lost else ""
+    if r.state == "waiting":
+        return RecordCard("Recording starts in a moment", "Waiting for the next complete picture.", "Stop recording",
+                          "feed_record_stop")
+    if r.state == "recording":
+        return RecordCard(f"Recording {_clock(r.seconds)}", file + slow if file else "Starting the file.",
+                          "Stop recording", "feed_record_stop", tone="red")
+    if r.state == "saving":
+        return RecordCard("Saving the recording", file, "Stop recording", "feed_record_stop", False)
+    if r.state == "empty":
+        return RecordCard("Nothing was recorded", "No picture arrived from the goggles.", *start, "amber")
+    if r.state == "failed":
+        return RecordCard("The recording didn't work", r.why, *start, "amber")
+    saved = f"{_clock(r.seconds)}, {file}."
+    if r.why:
+        return RecordCard("The recording stopped early", f"{r.why} Saved until then: {saved}{slow}", *start, "amber")
+    return RecordCard("Recording saved", saved + slow, *start, "amber" if slow else "")
 
 
 # ------------------------------------------------------------------ Stream

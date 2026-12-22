@@ -18,6 +18,7 @@ import selectors
 import socket
 import threading
 import time
+from typing import Protocol
 
 # What the feature is called in the app. Change it here only.
 FEED_NAME = "Clean Feed"
@@ -52,16 +53,24 @@ def unit_kinds(unit: bytes) -> set[int]:
     return {m.group(1)[0] & 31 for m in _START.finditer(unit)}
 
 
+def nal_units(unit: bytes) -> list[bytes]:
+    """The NAL units of an access unit, without their start codes."""
+    marks = [m.start() for m in _START.finditer(unit)]
+    found = (unit[a + 3 : b].rstrip(b"\x00") for a, b in zip(marks, [*marks[1:], len(unit)]))
+    return [n for n in found if n]
+
+
 def parameter_sets(unit: bytes) -> dict[int, bytes]:
     """SPS (7) and PPS (8) of an access unit, each with its start code."""
-    found: dict[int, bytes] = {}
-    marks = list(_START.finditer(unit))
-    for i, m in enumerate(marks):
-        kind = m.group(1)[0] & 31
-        if kind in (7, 8):
-            end = marks[i + 1].start() if i + 1 < len(marks) else len(unit)
-            found[kind] = b"\x00" + unit[m.start() : end].rstrip(b"\x00")
-    return found
+    return {n[0] & 31: b"\x00\x00\x00\x01" + n for n in nal_units(unit) if n[0] & 31 in (7, 8)}
+
+
+class Recorder(Protocol):
+    """What the relay needs from feedrecord.py. Neither call may wait."""
+
+    def add(self, unit: bytes, key: bool, sets: dict[int, bytes]) -> None: ...
+
+    def stop(self) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -95,6 +104,7 @@ class FeedRelay:
         self._sets: dict[int, bytes] = {}
         self.ended = ""  # why the relay stopped by itself: "link" or "port"
         self.dropped = 0  # pictures not given to a viewer that was behind
+        self.recorder: Recorder | None = None  # set from the app's thread; ends with the relay
 
     # -- from the app's thread
 
@@ -177,6 +187,8 @@ class FeedRelay:
                         self._send(key.data, sel)
                 self._count(0, 0)
         finally:
+            if self.recorder is not None:
+                self.recorder.stop()
             for v in self._viewers:
                 self._close(v.sock)
             self._viewers = []
@@ -235,6 +247,9 @@ class FeedRelay:
             return
         self._count(1, len(unit))
         key = 5 in kinds
+        recorder = self.recorder
+        if recorder is not None:
+            recorder.add(unit, key, self._sets)
         for viewer in list(self._viewers):
             # A player that left sends an end, or an error: both read as "no data".
             try:

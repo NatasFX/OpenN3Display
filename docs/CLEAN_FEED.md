@@ -5,9 +5,10 @@ keep flying in the goggles. It carries the camera's picture only: no menu, no st
 recording mark. Use it to show or record a flight in OBS, or to give a spotter a screen.
 
 It is not a capture card and adds no driver: the goggles encode the picture as H.264 and the app brings
-it to `tcp://127.0.0.1:5573` on this PC.
+it to `tcp://127.0.0.1:5573` on this PC. The app can also save it to an MP4 by itself: see
+[Record on this PC](#record-on-this-pc).
 
-<img src="images/app-clean-feed.png" alt="The Clean Feed page while the feed is on, with sample values" width="70%">
+<img src="images/app-clean-feed.png" alt="The Clean Feed page while the feed is on and being recorded, with sample values" width="70%">
 
 ## Start and stop
 
@@ -30,6 +31,26 @@ it to `tcp://127.0.0.1:5573` on this PC.
 
 The goggles do not scale the picture. Scaling to 1080p there cost so much processor time next to the
 live picture that only 24 of 60 pictures a second got through; a PC does it for free.
+
+## Record on this PC
+
+While Clean Feed is on, click **Record** on the page. **Stop recording** ends it. The page shows the
+length and size, and **Open folder** opens `Videos\OpenN3Display`, where the clips copied from the
+goggles are too. Files are named `CleanFeed-<date>-<time>.mp4`.
+
+- **It is the picture as the goggles encoded it.** The PC saves it and does not encode again, about 60 MB
+  a minute. OBS, the preview and other players can run at the same time.
+- **It keeps real time.** Pictures that never reached the PC leave the one before them on screen a little
+  longer, so the file does not play too fast. Its rate is 59.94 (NTSC) or 50 (PAL), and variable where
+  pictures are missing.
+- **It says how to show the picture:** 4:3, or 16:9 with a 16:9 camera. The picture itself stays 640 wide.
+  An editor that ignores this needs it set in the clip's properties.
+- **It starts at the next key picture,** at most half a second after the click.
+- **Stopping Clean Feed, closing the app or pulling the cable** completes the file. So does a disk with less
+  than 200 MB left: the recording ends and the page says why.
+- **If the app or the PC crashes,** the file plays up to about the last second. It then has no ordinary index,
+  and some editors refuse it (Windows' own video editor does). This repairs it without encoding again:
+  `ffmpeg -i broken.mp4 -c copy repaired.mp4`
 
 ## OBS
 
@@ -88,6 +109,8 @@ While Clean Feed is on:
   scan and the picture preset do not: the PC shows noise, or the last picture, until the camera is back.
 - **It needs a camera picture to start.** The size and rate come from the camera.
 - **PAL, camera changes and lost signals were tested on a PC only,** with generated signals (2026-12-22).
+- **The app has to stay open.** Closing it stops the feed and completes a recording.
+- **A change of video system or picture preset ends it.** Start it again.
 
 ## Messages
 
@@ -100,6 +123,9 @@ While Clean Feed is on:
 | *Port 5573 on this PC is in use.* | Close the other program that uses the port (an older player window, for example). |
 | *Analog stopped sending pictures.* | The receiver published nothing for 10 seconds. Check Analog in the goggles and start Clean Feed again. |
 | *The camera changed between NTSC and PAL.* | Start Clean Feed again. |
+| *The video system or picture preset changed on the goggles.* | The camera changed between NTSC and PAL. Start Clean Feed again. |
+| *The disk is almost full.* | The recording ended and is saved. Free some space, or move older clips away. |
+| *The disk was too slow at times, so pictures are missing.* | The disk stood still for about a minute. Close programs that use it heavily. |
 | *The connection to the goggles was lost. Check the USB cable.* | Plug the cable in again; the goggles end their side by themselves after 30 seconds without a reader. |
 
 ## How it works
@@ -112,6 +138,11 @@ While Clean Feed is on:
   that connects to port 5573 on this PC. Nothing listens on the network.
 - The worker ends by itself after 30 seconds without a reader or 10 seconds without anything from the
   receiver, so a pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`.
+- The recording (`src/openn3display/feedrecord.py`) takes the pictures from the relay into a queue; a thread of
+  its own writes them, so the disk never holds up the relay. The stream has no clock: each picture gets the
+  place on an even 59.94 or 50 a second grid that fits its arrival, and pictures that arrive together after a
+  hold-up go back to the places before it. The file grows by fragments of half a second and gets an ordinary
+  index at the end.
 - The worker ends by itself after 30 seconds without a reader or 10 seconds without a picture, so a
   pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`:
   `feed_taken` pictures copied from the receiver, `feed_missed` published but not taken, `feed_queue_full` of

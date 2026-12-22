@@ -303,4 +303,6 @@ Merged on `dev` after v0.6.2 and tested on the PC only (ANALOG_RESEARCH §39.7).
    - [ ] PAL (640x576), and a camera that changes video system while the feed is on.
    - [ ] AVI recording beside the feed with an SD card, and the goggles' record button falling back to AVI with its message.
    - [ ] OBS Media Source with the documented settings on the goggles' own live stream. Done on a PC with OBS 30.2.2's libraries and a generated stream: size, delay, reconnect, NTSC to PAL and back.
+   - [ ] OBS Media Source with the documented settings.
+   - [ ] Recording on the PC (`feedrecord.py`; so far only from saved N3 streams played through the relay in real time): 5 minutes with a stopwatch in the picture, player open: the file's length is within 0.1 s of the stopwatch, no message about lost pictures. Then pull the cable while recording: the file is complete.
    - [ ] Camera-to-PC delay, filmed at 240 fps. Renderer `lat_us` with and without the feed in QUAD4R and DUAL (0.1 to 2.4 ms so far).
