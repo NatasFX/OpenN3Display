@@ -88,9 +88,10 @@ after it connects.
 The goggles have one hardware H.264 encoder, and Clean Feed uses it.
 
 - **MP4** recording and Clean Feed do not run together. The app refuses the second one and says why.
-  If you press the record button on the goggles while Clean Feed is on, they record **AVI** instead and
-  say so on screen.
-- **AVI** recording is allowed while Clean Feed is on. This has not been tried on the goggles yet.
+- **AVI** does not use that encoder, so the app allows it while Clean Feed is on, and the goggles' record
+  button falls back to it. But the goggles record to the SD card only, and with the USB cable in they hand
+  the card to the PC (seen on N3). So expect **no recording on the goggles** while Clean Feed is on. It has
+  not been tried with a card.
 
 ## Limitations
 
