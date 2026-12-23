@@ -45,6 +45,7 @@ goggles are too. Files are named `CleanFeed-<date>-<time>.mp4`.
   pictures are missing.
 - **It says how to show the picture:** 4:3, or 16:9 with a 16:9 camera. The picture itself stays 640 wide.
   An editor that ignores this needs it set in the clip's properties.
+- **A change between NTSC and PAL starts a new file,** because one MP4 holds one picture size.
 - **It starts at the next key picture,** at most half a second after the click.
 - **Stopping Clean Feed, closing the app or pulling the cable** completes the file. So does a disk with less
   than 200 MB left: the recording ends and the page says why.

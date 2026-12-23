@@ -616,6 +616,8 @@ def record_card(m: Model) -> RecordCard:
     if r.state == "failed":
         return RecordCard("The recording didn't work", r.why, *start, "amber")
     saved = f"{_clock(r.seconds)}, {file}."
+    if r.files > 1:
+        saved = f"{r.files} files. The last one: {saved}"
     if r.why:
         return RecordCard("The recording stopped early", f"{r.why} Saved until then: {saved}{slow}", *start, "amber")
     return RecordCard("Recording saved", saved + slow, *start, "amber" if slow else "")

@@ -17,7 +17,7 @@ from fake_app import headless_app
 from openn3display import cleanfeed, feedrecord, flow
 from openn3display.cleanfeed import nal_units, parameter_sets, unit_kinds
 from openn3display.feedrecord import FeedRecorder, Mp4File, Pacer, RecordStats, Sample, Shape, picture_size
-from openn3display.flow import Live
+from openn3display.flow import Live, Model
 from test_clean_feed import AUD, connected, link, read, wait  # noqa: F401
 
 # As the goggles' encoder sent them for an NTSC camera (N3, 2026-12-22).
@@ -285,12 +285,30 @@ def test_recording_runs_beside_a_player_and_starts_at_a_key_picture(link, tmp_pa
     goggles.conn.close()  # the cable: nobody has to press Stop for the file to be complete
     assert recorder.join(3.0)
     end = recorder.stats()
-    assert (end.state, end.why, end.lost) == ("saved", "", 0) and end.over
+    assert (end.state, end.why, end.lost, end.files) == ("saved", "", 0, 1) and end.over
     assert [p.name for p in (tmp_path / "new folder").iterdir()] == [end.path.name]
     assert end.path.name.startswith("CleanFeed-") and end.path.suffix == ".mp4"
     got = by_index(end.path.read_bytes())
     assert [number(d) for *_, d in got] == list(range(30, 100)) and got[0][2]
     player.close()
+
+
+def test_a_change_of_size_goes_on_in_a_new_file(clock, tmp_path: Path) -> None:
+    recorder = FeedRecorder(tmp_path, wide=False)
+    assert recorder.start()[0]
+    recorder.pause()  # nothing was taken yet
+    ntsc, pal = ({7: CODE + sps(640, lines), 8: CODE + PPS} for lines in (480, 576))
+    for n in range(100):
+        unit = picture(n, n % 30 == 0, 400)
+        recorder.add(unit, n % 30 == 0, ntsc if n < 60 else pal)
+    recorder.stop()
+    assert recorder.join(3.0)
+    end = recorder.stats()
+    assert (end.state, end.why, end.files) == ("saved", "", 2)
+    assert "2 files" in flow.record_card(Model(feed_rec=end)).sub
+    files = sorted(tmp_path.iterdir(), key=lambda p: p.stat().st_mtime_ns)
+    assert files[-1] == end.path
+    assert [[number(d) for *_, d in by_index(f.read_bytes())] for f in files] == [list(range(60)), list(range(60, 100))]
 
 
 def test_the_file_on_disk_plays_while_it_is_recorded(clock, tmp_path: Path) -> None:

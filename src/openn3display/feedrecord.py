@@ -8,6 +8,8 @@ Three things decide how this is built:
 - The file is written in fragments of about half a second. Whatever ends the app, the part on disk
   plays. A normal end adds an ordinary index, and the file becomes a plain MP4 that editors open.
 - The relay only puts pictures in a queue. The disk is used by a thread of its own.
+- One file holds one stream. When the goggles' stream ends, or its size changes (NTSC, PAL), the file is
+  completed, and the next picture starts another one.
 
 No Tk and no ADB in this file.
 """
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 from array import array
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from fractions import Fraction
 from io import FileIO
@@ -360,6 +362,7 @@ class RecordStats:
     path: Path | None = None
     why: str = ""  # what went wrong, for the user
     lost: int = 0  # pictures the disk was too slow for
+    files: int = 0  # completed so far; path, size and seconds are those of the last one
 
     @property
     def over(self) -> bool:
@@ -380,14 +383,15 @@ def _why(exc: OSError) -> str:
 
 
 class FeedRecorder:
-    """Takes pictures from the relay and writes them. ``add`` and ``stop`` never wait."""
+    """Takes pictures from the relay and writes them. ``add``, ``pause`` and ``stop`` never wait."""
 
     def __init__(self, folder: Path, wide: bool) -> None:
         self._folder, self._wide = folder, wide
         self._cond = threading.Condition()
-        self._queue: deque[_Picture] = deque()
+        self._queue: deque[_Picture | None] = deque()  # None: the file ends here
         self._queued = 0
         self._wait_key = True
+        self._sets: tuple[bytes, bytes] | None = None  # of the last picture taken
         self._stopping = False
         self._stats = RecordStats()
         self._began = 0.0
@@ -416,6 +420,8 @@ class FeedRecorder:
             return
         data = b"".join(struct.pack(">I", len(n)) + n for n in nal_units(unit) if n[0] & 31 not in (7, 8, 9))
         both = (sets[7][4:], sets[8][4:])  # without their start codes
+        if self._sets not in (None, both):
+            self.pause()
         with self._cond:
             if self._queued > QUEUE_BYTES:  # later pictures need this one, so go on at the next key picture
                 self._wait_key = True
@@ -424,10 +430,19 @@ class FeedRecorder:
             if self._stats.state == "waiting":
                 self._began = now
                 self._change(state="recording")
-            self._wait_key = False
+            self._wait_key, self._sets = False, both
             self._queue.append(_Picture(now, data, key, both))
             self._queued += len(data)
             self._cond.notify()
+
+    def pause(self) -> None:
+        """The stream ended. Complete the file; the next stream gets a new one."""
+        with self._cond:
+            if self._sets is not None and not self._stopping:
+                self._wait_key, self._sets = True, None
+                self._change(state="waiting", seconds=self._elapsed())
+                self._queue.append(None)
+                self._cond.notify()
 
     # -- from any thread
 
@@ -448,13 +463,13 @@ class FeedRecorder:
     def stats(self) -> RecordStats:
         with self._cond:
             s = self._stats
-            return RecordStats(s.state, self._elapsed(), s.size, s.path, s.why, s.lost)
+            return replace(s, seconds=self._elapsed())
 
     def _elapsed(self) -> float:
         return time.perf_counter() - self._began if self._stats.state == "recording" else self._stats.seconds
 
     def _change(self, **new: object) -> None:
-        self._stats = RecordStats(**{**self._stats.__dict__, **new})  # type: ignore[arg-type]
+        self._stats = replace(self._stats, **new)  # type: ignore[arg-type]
 
     # -- the writer's thread
 
@@ -469,9 +484,10 @@ class FeedRecorder:
                     self._queue.clear()
                     self._queued = 0
                 for picture in fresh:
-                    if self._pending and picture.sets != self._pending[-1].sets:
-                        why, last = "The picture format changed.", True
-                        break
+                    if picture is None:
+                        self._write(len(self._pending))
+                        self._close()
+                        continue
                     self._pending.append(picture)
                     self._write_ready()
                 if last:
@@ -489,18 +505,27 @@ class FeedRecorder:
             why = f"The picture couldn't be saved: {exc or type(exc).__name__}."
         self._end(why)
 
+    def _close(self) -> None:
+        """Complete the open file, if there is one."""
+        out, self._file = self._file, None
+        if out is None:
+            return
+        self._pending.clear()
+        try:
+            out.finish()
+        finally:  # without its index the file still plays
+            with self._cond:
+                self._change(seconds=out.seconds, size=out.size, files=self._stats.files + 1)
+
     def _end(self, why: str) -> None:
         self._stopping = True
-        out, state = self._file, "failed" if why else "empty"
-        if out is not None:
-            state = "saved"
-            try:
-                out.finish()
-            except OSError as exc:
-                why = why or _why(exc)
+        try:
+            self._close()
+        except OSError as exc:
+            why = why or _why(exc)
         with self._cond:
             self._queue.clear()
-            self._change(state=state, why=why, seconds=out.seconds if out else 0.0, size=out.size if out else 0)
+            self._change(state="saved" if self._stats.files else "failed" if why else "empty", why=why)
 
     def _write_ready(self) -> None:
         """Write up to the last key picture that has been here for a moment."""
