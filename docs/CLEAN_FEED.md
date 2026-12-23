@@ -112,3 +112,7 @@ While Clean Feed is on:
   that connects to port 5573 on this PC. Nothing listens on the network.
 - The worker ends by itself after 30 seconds without a reader or 10 seconds without anything from the
   receiver, so a pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`.
+- The worker ends by itself after 30 seconds without a reader or 10 seconds without a picture, so a
+  pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`:
+  `feed_taken` pictures copied from the receiver, `feed_missed` published but not taken, `feed_queue_full` of
+  those because the encoder loop was behind.
