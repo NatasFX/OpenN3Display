@@ -98,6 +98,7 @@ The goggles have one hardware H.264 encoder, and Clean Feed uses it.
 While Clean Feed is on:
 
 - **Expect no recording on the goggles,** neither MP4 nor AVI (see above). Record on the PC instead.
+- **Expect no recording on the goggles,** neither MP4 nor AVI (see above).
 - **Fewer pictures may reach the PC than the goggles show.** With Low Latency off, 48 to 57 of 60 pictures
   a second were sent on the bench (N3, 2026-12-22). The goggles' own screen stayed at 60.
 - **It costs the goggles a little time.** The picture reached the goggles' screen 0.1 to 0.3 ms later in one
