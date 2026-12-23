@@ -66,12 +66,13 @@ int main(void) {
 
     /* One field becomes a frame of twice its rows. Its own rows land on the lines of its parity and
      * the lines between are the mean of the rows above and below, clamped at the picture's edge. */
-    for (int parity = 0; parity < 2; parity++) {
-        const unsigned h = 240, lines = feed_lines(h, 1);
+    for (int turn = 0; turn < 4; turn++) {
+        const int parity = turn & 1;
+        const unsigned h = turn < 2 ? 240 : 288, lines = feed_lines(h, 1);
         rows(src, h);
         memset(to, GUARD, sizeof to);
         feed_picture(src, h, 1, parity, to, STRIDE, lines);
-        CHECK(lines == 480);
+        CHECK(lines == (turn < 2 ? 480 : 576));
         int own = 1, between = 1;
         for (unsigned y = 0; y < lines; y++) {
             const int at = (int)y - parity; /* twice the position in the field */
@@ -108,6 +109,27 @@ int main(void) {
             for (unsigned x = 0; x < FEED_W; x++)
                 flat &= to[(lines + y) * STRIDE + x] == (x & 1 ? 33 : 201);
         CHECK(flat);
+    }
+
+    /* ARGB rows: BT.601 colours, and noise of another height takes the nearest rows. */
+    static uint32_t argb[576 * FEED_W];
+    static const uint32_t in[4] = {0xffffffffu, 0xff000000u, 0xffff0000u, 0xff0000ffu};
+    static const uint8_t want[4][3] = {{235, 128, 128}, {16, 128, 128}, {82, 90, 240}, {41, 240, 110}};
+    for (unsigned y = 0; y < 576; y++)
+        for (unsigned x = 0; x < FEED_W; x++)
+            argb[y * FEED_W + x] = in[y / 144];
+    for (unsigned h = 480; h <= 576; h += 96) {
+        memset(src, GUARD, sizeof src);
+        feed_from_argb(argb, 576, src, h);
+        int right = 1;
+        for (unsigned y = 0; y < h; y++)
+            for (unsigned p = 0; p < 3; p++) {
+                const uint8_t *got = src + y * FEED_ROW + (p ? FEED_W + (p - 1) * FEED_W / 2 : 0);
+                for (unsigned x = 0; x < (p ? FEED_W / 2 : FEED_W); x++)
+                    right &= abs(got[x] - want[y * 4 / h][p]) <= 1;
+            }
+        CHECK(right);
+        CHECK(h == 576 || src[h * FEED_ROW] == GUARD);
     }
 
     /* The test picture moves, and its bars are in the receiver's layout. */

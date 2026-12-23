@@ -541,10 +541,10 @@ FEED_OBS = (
     f"Input: {ADDRESS}",
     "Input Format: h264",
     f"FFmpeg Options: {PLAYER_OPTIONS}",
-    "Clear Restart playback when source becomes active, and tick Use hardware decoding when available.",
+    "Reconnect Delay: 1 s. Clear Restart playback when source becomes active.",
 )
-FEED_OBS_NOTE = ("A Media Source can add about half a second. For the shortest delay, open the preview and capture "
-                 "its window in OBS instead.")
+FEED_OBS_NOTE = ("The same settings work for NTSC and PAL. A Media Source adds 0.1 to 1 s. For the shortest delay, open the "
+                 "preview and capture its window in OBS instead.")
 
 
 @dataclass(frozen=True)

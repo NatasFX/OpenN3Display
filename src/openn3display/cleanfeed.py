@@ -26,7 +26,9 @@ DEVICE_PORT = 5573  # on the goggles, loopback only
 LINK_PORT = 5574  # this PC's end of adb forward; only the relay connects to it
 PC_PORT = 5573  # where OBS and players connect
 ADDRESS = f"tcp://127.0.0.1:{PC_PORT}"
-# For OBS's Media Source and for ffplay: do not wait, do not buffer. The goggles' stream has no clock.
+# For OBS's Media Source and for ffmpeg: do not wait, do not buffer. The same for NTSC and PAL: the pictures carry
+# no times, and both programs take the rate from the stream's own headers. Without a framerate ffmpeg holds one
+# picture more.
 PLAYER_OPTIONS = "fflags=nobuffer flags=low_delay probesize=32 analyzeduration=0 framerate=60000/1001"
 
 VIEWER_LAG = 1 << 20  # bytes a viewer may be behind before pictures are dropped for it

@@ -6,8 +6,9 @@
  * and for free, so the feed sends the picture as it was received: 640x480 (NTSC) or 640x576 (PAL),
  * 4:3 or anamorphic 16:9 as the camera sends it.
  *
- * A receiver row is 640 Y, 320 Cb, 320 Cr (4:2:2). With SHM3_FMT_FIELD the picture is one field and
- * each of its rows becomes two, the same way the screen shows it (n3_scale_yuv.h, cubic_setup):
+ * A receiver row is 640 Y, 320 Cb, 320 Cr (4:2:2); feed_from_argb makes one of an ARGB row. With
+ * SHM3_FMT_FIELD the picture is one field and each of its rows becomes two, the same way the screen
+ * shows it (n3_scale_yuv.h, cubic_setup):
  * the top field's rows stay on the even lines, the bottom field's on the odd ones, and the lines in
  * between are the mean of their neighbours. */
 #ifndef N3_FEED_H
@@ -71,6 +72,24 @@ static void feed_picture(const uint8_t *src, unsigned h, int field, int parity, 
         for (unsigned x = 0; x < FEED_W / 2; x++) {
             chroma[2u * x] = cb[x];
             chroma[2u * x + 1u] = cr[x];
+        }
+    }
+}
+/* The receiver's ARGB pictures (the Quality preset, and the noise it shows without a camera) as rows of its YUV
+ * layout. rows other than h: the nearest ones, for noise that is not as high as the camera's picture. */
+static void feed_from_argb(const uint32_t *src, unsigned h, uint8_t *to, unsigned rows) {
+    for (unsigned y = 0; y < rows; y++, to += FEED_ROW) {
+        const uint32_t *p = src + (size_t)(y * h / rows) * FEED_W;
+        for (unsigned x = 0; x < FEED_W; x++) {
+            const int r = p[x] >> 16 & 255u, g = p[x] >> 8 & 255u, b = p[x] & 255u;
+            to[x] = (uint8_t)((66 * r + 129 * g + 25 * b + 4224) >> 8); /* BT.601, 16 to 235 */
+        }
+        for (unsigned x = 0; x < FEED_W / 2; x++) {
+            const uint32_t m = p[2u * x], n = p[2u * x + 1u];
+            const int r = (int)((m >> 16 & 255u) + (n >> 16 & 255u)), g = (int)((m >> 8 & 255u) + (n >> 8 & 255u)),
+                      b = (int)((m & 255u) + (n & 255u));
+            to[FEED_W + x] = (uint8_t)((112 * b - 38 * r - 74 * g + 65792) >> 9);
+            to[FEED_W + FEED_W / 2 + x] = (uint8_t)((112 * r - 94 * g - 18 * b + 65792) >> 9);
         }
     }
 }

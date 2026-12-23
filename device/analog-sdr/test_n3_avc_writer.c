@@ -31,6 +31,7 @@ typedef struct {
     volatile uint32_t commit_seq, active_slot;
     uint32_t freq_mhz;
     int32_t signal_db;
+    uint32_t flags;
     sdr_shm3_slot_t slot[SHM3_NSLOTS];
     uint32_t ovl[SHM3_OVL_W * SHM3_OVL_H];
     uint32_t pixels[SHM3_NSLOTS][SHM3_MAX_W * SHM3_MAX_H];

@@ -233,6 +233,7 @@ def test_the_name_lives_in_one_place() -> None:
 def test_the_obs_steps_carry_the_address_the_relay_serves() -> None:
     text = " ".join(flow.FEED_OBS)
     assert f"tcp://127.0.0.1:{cleanfeed.PC_PORT}" in text and "h264" in text and cleanfeed.PLAYER_OPTIONS in text
+    assert "Reconnect Delay" in text  # OBS waits 10 s by default after the feed ends or before it starts
     cmd = cleanfeed.player_command("ffplay", wide=True)
     assert cmd[-1] == cleanfeed.ADDRESS and "setpts=0,setdar=16/9" in cmd
     assert "setpts=0,setdar=4/3" in cleanfeed.player_command("ffplay", wide=False)

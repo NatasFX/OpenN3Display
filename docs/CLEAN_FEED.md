@@ -37,15 +37,21 @@ live picture that only 24 of 60 pictures a second got through; a PC does it for 
 2. **Input:** `tcp://127.0.0.1:5573`
 3. **Input Format:** `h264`
 4. **FFmpeg Options:** `fflags=nobuffer flags=low_delay probesize=32 analyzeduration=0 framerate=60000/1001`
-   (for a PAL camera use `framerate=50`)
-5. Clear **Restart playback when source becomes active**, and tick **Use hardware decoding when available**.
+   (the same for NTSC and PAL)
+5. **Reconnect Delay:** 1 s. Clear **Restart playback when source becomes active**.
 6. Right-click the source → **Transform → Edit Transform** and set the size to 1440x1080 (4:3) or
    1920x1080 (16:9 camera).
 
-Start Clean Feed before OBS opens the source. If the source stays black, open its properties and click
-**OK** once: OBS connects again.
+OBS connects again by itself when Clean Feed starts, stops and starts again, or changes between NTSC and
+PAL: 1.4 to 4.4 seconds with a Reconnect Delay of 1 s, about 10 to 13 with OBS's default of 10 s.
 
-A Media Source keeps its own buffer and can add about half a second. For the shortest delay click
+A Media Source holds about one picture for each processor thread of the PC, with or without hardware
+decoding. Measured with OBS 30.2.2 from the app to OBS's output: 0.10 s with 4 threads, 0.18 s with 8,
+0.29 s with 16 (PAL, 16 threads: 0.35 s). No setting of the source was found that changes this. After a
+hiccup of the PC or the cable it can stay later than before, up to about 1 s in total: OBS plays at the
+camera's own pace and does not catch up. **Restart** in the source's media controls usually brings it back.
+
+For the shortest delay click
 **Open a preview** on the page (it needs `ffplay`, which comes with FFmpeg) and add that window to OBS
 with **Window Capture**. The same player from a terminal:
 
@@ -75,10 +81,13 @@ While Clean Feed is on:
 - **It costs the goggles a little time.** The picture reached the goggles' screen 0.1 to 0.3 ms later in one
   session and about 2.4 ms later in another. Turn it off when you need the shortest delay.
 - **The PC picture is later than the goggles' picture.** How much has not been measured from camera to
-  screen, and an OBS Media Source can add about half a second. Do not fly by the PC screen.
+  screen, and an OBS Media Source adds 0.1 to 1 s. Do not fly by the PC screen.
 - **It is the received picture:** 640 columns, no sound, no menu or HUD. Noise and lost sync show as they are.
 - **The app has to stay open.** Closing it stops the feed.
-- **A change of video system or picture preset ends it.** Start it again.
+- **A change between NTSC and PAL ends it.** Start it again. A lost signal, a channel change, a channel
+  scan and the picture preset do not: the PC shows noise, or the last picture, until the camera is back.
+- **It needs a camera picture to start.** The size and rate come from the camera.
+- **PAL, camera changes and lost signals were tested on a PC only,** with generated signals (2026-12-22).
 
 ## Messages
 
@@ -87,9 +96,10 @@ While Clean Feed is on:
 | *Analog isn't running. Start Analog first.* | Start Analog on the Analog page or in the goggles. |
 | *The goggles are recording to MP4, and that uses the same encoder.* | Stop the recording, or set the format to AVI. |
 | *The Analog files on the goggles are older than this app.* | Click **Update now** on the Analog page. |
+| *The goggles receive no camera picture.* | Check the channel and the transmitter, then start Clean Feed again. |
 | *Port 5573 on this PC is in use.* | Close the other program that uses the port (an older player window, for example). |
 | *Analog stopped sending pictures.* | The receiver published nothing for 10 seconds. Check Analog in the goggles and start Clean Feed again. |
-| *The video system or picture preset changed on the goggles.* | The camera changed between NTSC and PAL. Start Clean Feed again. |
+| *The camera changed between NTSC and PAL.* | Start Clean Feed again. |
 | *The connection to the goggles was lost. Check the USB cable.* | Plug the cable in again; the goggles end their side by themselves after 30 seconds without a reader. |
 
 ## How it works
@@ -100,5 +110,5 @@ While Clean Feed is on:
   for the PC: a reader that falls more than 512 KB behind loses pictures until the next key picture.
 - The app runs `adb forward` and relays the stream (`src/openn3display/cleanfeed.py`) to every player
   that connects to port 5573 on this PC. Nothing listens on the network.
-- The worker ends by itself after 30 seconds without a reader or 10 seconds without a picture, so a
-  pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`.
+- The worker ends by itself after 30 seconds without a reader or 10 seconds without anything from the
+  receiver, so a pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`.

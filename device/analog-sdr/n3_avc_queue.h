@@ -19,6 +19,7 @@ typedef struct {
     sdr_shm3_slot_t sl;
     uint32_t freq_mhz;
     int32_t signal_db;
+    uint32_t flags; /* SHM3_LOCKED and others */
     uint32_t ovl[SHM3_OVL_W * SHM3_OVL_H];
     uint32_t pixels[SHM3_MAX_W * SHM3_MAX_H];
 } avc_raw;
@@ -49,6 +50,7 @@ static int avc_raw_take(avc_raws *r, const sdr_shm3_t *s, int osd) {
         return 0;
     q->freq_mhz = s->freq_mhz;
     q->signal_db = s->signal_db;
+    q->flags = s->flags;
     memcpy(q->pixels, s->pixels[slot], (size_t)q->sl.h * q->sl.stride * ((q->sl.fmt & SHM3_FMT_YUV) ? 2u : 4u));
     if (osd)
         memcpy(q->ovl, s->ovl, sizeof q->ovl);

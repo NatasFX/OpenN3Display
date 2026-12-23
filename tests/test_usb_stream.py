@@ -38,6 +38,21 @@ def test_feed_picture_is_the_receivers_own(tmp_path: Path) -> None:
     assert run.stdout.strip().endswith("ALL OK")
 
 
+def test_feed_worker_follows_the_camera(tmp_path: Path) -> None:
+    """avc_run with a fake encoder: NTSC and PAL, a change between them, no camera, a channel scan."""
+    compiler = shutil.which("gcc") or shutil.which("cc")
+    if not compiler or not hasattr(socket, "MSG_DONTWAIT"):
+        pytest.skip("Host C compiler with POSIX sockets unavailable")
+    exe = tmp_path / "feed_worker"
+    subprocess.run([compiler, "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-Wno-cpp",
+                    *os.environ.get("N3_TEST_CFLAGS", "").split(),
+                    "-I", str(SDR.parent / "pc-display" / "include"), str(SDR / "test_n3_feed_worker.c"),
+                    "-pthread", "-o", str(exe)], check=True, timeout=120)
+    run = subprocess.run([str(exe), str(tmp_path)], capture_output=True, text=True, timeout=180)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.stdout.strip().endswith("ALL OK")
+
+
 def test_sink_rules(tmp_path: Path) -> None:
     run = subprocess.run([str(_build(tmp_path))], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr

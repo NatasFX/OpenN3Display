@@ -139,10 +139,11 @@ FEED_PROBLEMS = {
     "error:encoder": "The goggles' video encoder didn't start. Stop Analog, start it again and try once more.",
     "error:port": f"Port {cleanfeed.DEVICE_PORT} on the goggles is in use.",
     "error:no session": "Analog isn't running. Start Analog first.",
+    "error:no picture": "The goggles receive no camera picture. Check the channel and the transmitter, then try again.",
     "error:thread": "The goggles couldn't start the feed. Try again.",
     "ended:no picture": "Analog stopped sending pictures.",
     "ended:no reader": "Nothing on this PC was reading the feed for 30 seconds.",
-    "ended:picture changed": "The video system or picture preset changed on the goggles. Start it again.",
+    "ended:picture changed": "The camera changed between NTSC and PAL. Start it again.",
 }
 
 # Device-owned /vendor rw window (runs as su). It takes a mkdir lock tagged with
