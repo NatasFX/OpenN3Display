@@ -128,6 +128,7 @@ class Model:
     live: Live = Live()
     analog_busy: str = ""  # start, stop, bars, scan, copy, tune, record or feed
     feed: bool = False  # the Analog picture is being sent to this PC (cleanfeed.py)
+    feed_wait: str | None = None  # the feed is on, but the goggles' end is gone: the last reason, or ""
     feed_wide: bool = False  # the camera is 16:9: the 640-wide picture is to be shown that wide
     feed_rec: RecordStats | None = None  # the recording of the feed on this PC, or how the last one ended
     ffplay: bool = False  # a player for the preview button was found on this PC
@@ -564,6 +565,11 @@ def feed_hero(m: Model) -> FeedHero:
     if m.analog_busy == "feed":
         return FeedHero("One moment", "The goggles are switching the feed.", f"Stop {FEED_NAME}" if m.feed else
                         f"Start {FEED_NAME}", "feed_stop" if m.feed else "feed", False)
+    if m.feed and m.feed_wait is not None:
+        why = ("The goggles are not connected." if m.goggles is None else "Analog is closed on the goggles."
+               if not m.live.running else m.feed_wait or "The picture from the goggles stopped.")
+        return FeedHero(f"{FEED_NAME} is waiting", f"{why} It goes on by itself, and players can stay connected.",
+                        f"Stop {FEED_NAME}", "feed_stop", True)
     if m.feed:
         shape = "16:9" if m.feed_wide else "4:3"
         return FeedHero(f"{FEED_NAME} is on",
@@ -603,6 +609,9 @@ def record_card(m: Model) -> RecordCard:
                           "Players and OBS keep running.", *start)
     file = f"{r.path.name}, {r.size / 1e6:.0f} MB" if r.path else ""
     slow = " The disk was too slow at times, so pictures are missing." if r.lost else ""
+    if r.state == "waiting" and r.files:
+        return RecordCard("The recording waits for the picture", f"It goes on in a new file. Saved until now: {file}.",
+                          "Stop recording", "feed_record_stop", tone="amber")
     if r.state == "waiting":
         return RecordCard("Recording starts in a moment", "Waiting for the next complete picture.", "Stop recording",
                           "feed_record_stop")

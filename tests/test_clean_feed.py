@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
+from fake_app import headless_app
 
 from openn3display import analog, cleanfeed, flow
 from openn3display.cleanfeed import FeedRelay, parameter_sets, split_units, unit_kinds
@@ -166,16 +167,36 @@ def test_a_player_that_stops_reading_loses_pictures_not_the_feed(link) -> None:
     quick.close()
 
 
-def test_the_relay_says_when_the_goggles_end_the_stream(link) -> None:
+def test_players_stay_through_a_break_and_go_on_with_the_next_stream(link) -> None:
     goggles, relay = link
-    goggles.send(picture(0, True))
-    assert wait(lambda: relay.stats().frames == 1)
-    assert relay.stats().fps == 1 and relay.stats().mbps > 0
+    player = socket.create_connection(("127.0.0.1", relay._port))
+    leaver = socket.create_connection(("127.0.0.1", relay._port))
+    assert wait(lambda: relay.stats().viewers == 2)
+    goggles.send(picture(0, True) + picture(1) + b"\x00\x00\x00\x01\x41half a pic")
+    want = picture(0, True) + picture(1)
+    assert read(player, len(want)) == want
+    assert relay.stats().fps == 2 and relay.stats().mbps > 0
     goggles.conn.close()
-    assert wait(lambda: not relay.running)
-    assert relay.ended == "link"
+    assert wait(lambda: not relay.linked)
+    leaver.close()
+    assert wait(lambda: relay.stats().viewers == 1)  # noticed without pictures, too
+    assert relay.running
+    assert relay.connect() and relay.linked
+    goggles.accept()
+    pal = picture(3, True).replace(SPS, SPS[:-1] + b"\x28")  # another size
+    goggles.send(picture(2) + pal + picture(4))
+    want = pal + picture(4)
+    assert read(player, len(want)) == want
+    player.close()
+
+
+def test_a_stopped_relay_takes_no_new_stream(link) -> None:
+    goggles, relay = link
+    port = relay._port
+    relay.stop()
+    assert not relay.connect() and not relay.linked and not relay.running
     with pytest.raises(OSError):  # the PC's port is free again
-        socket.create_connection(("127.0.0.1", relay._port), timeout=0.5)
+        socket.create_connection(("127.0.0.1", port), timeout=0.5)
 
 
 def test_start_explains_a_busy_port_and_silent_goggles() -> None:
@@ -358,19 +379,131 @@ def test_mp4_recording_waits_for_the_feed_and_avi_does_not(feed, goggles, preset
 # ------------------------------------------------------------------ the window's logic
 
 
-def test_the_feed_ends_with_analog_and_with_the_cable() -> None:
-    from fake_app import headless_app
+class Relay:
+    """A relay whose goggles' end the test takes away and gives back."""
 
+    running, linked, recorder, stopped = True, True, None, False
+
+    def stats(self):
+        return cleanfeed.FeedStats()
+
+    def connect(self) -> bool:
+        self.linked = True
+        return True
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+@pytest.fixture
+def window(monkeypatch):
+    from openn3display import app as app_mod
+
+    app = headless_app()
+    app._feed_relay = Relay()
+    app._analog = type("Page", (), {"choose": lambda *a: None})()
+    app.m.feed, app.m.goggles, app.m.live = True, object(), Live(True, "R1", 5658, False, -40)
+    app.calls, app.answers, app.clock = [], [], [100.0]
+
+    class Ctl:
+        def __init__(self, cfg, on_log=None) -> None: ...
+
+        def stop_feed(self):
+            app.calls.append("stop")
+            return True, "The camera changed between NTSC and PAL."
+
+        def start_feed(self):
+            app.calls.append("start")
+            return app.answers.pop(0) if app.answers else (True, "wide")
+
+    def now(self, name, work):
+        work()
+        return True
+
+    monkeypatch.setattr(app_mod, "AnalogController", Ctl)
+    monkeypatch.setattr(app_mod, "last_line", lambda text: text)
+    monkeypatch.setattr(app_mod.DeviceTaskRunner, "submit_background", now)
+    monkeypatch.setattr(app_mod.time, "monotonic", lambda: app.clock[0])
+
+    def look(seconds: float = 0.0) -> None:
+        app.clock[0] += seconds
+        app._follow_feed(app._feed_relay)
+
+    app.look = look
+    return app
+
+
+def test_a_change_of_video_system_starts_the_goggles_end_again(window) -> None:
+    window.look()
+    assert window.calls == [] and window.m.feed_wait is None
+    window._feed_relay.linked = False
+    window.look()
+    assert window.calls == ["stop", "start"] and window._feed_relay.linked and window.m.feed_wide
+    window.look()
+    assert window.m.feed and window.m.feed_wait is None and not window.m.notices
+
+
+def test_the_feed_waits_for_analog_and_for_the_cable(window) -> None:
+    relay, live, goggles = window._feed_relay, window.m.live, window.m.goggles
     for lose in ("analog", "cable"):
-        app = headless_app()
-        stopped = []
-        app._feed_relay = type("Relay", (), {"stop": lambda self: stopped.append(1)})()
-        app.m.feed = True
-        app._analog = None
-        if lose == "analog":
-            app._show_live(Live(), True)
-            assert "Analog was closed" in app.m.notices[cleanfeed.FEED_NAME].text
-        else:
-            app._forget_goggles()
-            assert "no longer connected" in app.m.notices[cleanfeed.FEED_NAME].text
-        assert stopped == [1] and not app.m.feed and app._feed_relay is None
+        relay.linked = False
+        window._show_live(Live(), True) if lose == "analog" else window._forget_goggles()
+        window.look(10)
+        assert window.calls == [] and window.m.feed and not relay.stopped
+        hero = flow.feed_hero(window.m)
+        assert "waiting" in hero.title and hero.action == "feed_stop" and hero.enabled
+        assert ("Analog is closed" if lose == "analog" else "not connected") in hero.sub
+        window.m.goggles, window.m.live = goggles, live
+        window.look()
+        window.look()
+        assert window.calls == ["stop", "start"] and window.m.feed_wait is None
+        window.calls.clear()
+
+
+def test_no_camera_is_asked_again_and_a_real_fault_is_not_for_ever(window) -> None:
+    relay = window._feed_relay
+    relay.linked = False
+    no_camera = analog.FEED_PROBLEMS["error:no picture"]
+    window.answers = [(False, no_camera)] * 5
+    for _ in range(5):
+        window.look(analog_retry())
+    window.look(1)  # not before its time
+    assert window.calls.count("start") == 5 and window.m.feed and no_camera in flow.feed_hero(window.m).sub
+    window.answers = [(False, "The encoder is broken.")] * 9
+    for _ in range(3):
+        window.look(analog_retry())
+    assert not window.m.feed and relay.stopped and window._feed_relay is None
+    assert window.m.notices[cleanfeed.FEED_NAME].text == "The encoder is broken."
+
+
+def test_a_relay_that_died_ends_the_feed(window) -> None:
+    window._feed_relay.running = window._feed_relay.linked = False
+    window.look()
+    assert not window.m.feed and window.calls == [] and "Start it again" in window.m.notices[cleanfeed.FEED_NAME].text
+
+
+def analog_retry() -> float:
+    from openn3display.app import FEED_RETRY_S
+
+    return FEED_RETRY_S + 0.1
+
+
+def test_stop_while_waiting_needs_no_goggles(window) -> None:
+    relay = window._feed_relay
+    relay.linked = False
+    window._forget_goggles()
+    window._on_feed_stop()
+    assert not window.m.feed and relay.stopped and window.calls == [] and not window.m.notices
+
+
+def test_stop_during_a_new_start_leaves_nothing_on_the_goggles(window) -> None:
+    window._feed_relay.linked = False
+
+    class Answers(list):
+        def pop(self, _i):
+            window._feed_drop()  # the click comes while the goggles are starting it
+            return True, ""
+
+    window.answers = Answers([1])
+    window.look()
+    assert window.calls == ["stop", "start", "stop"] and not window.m.feed

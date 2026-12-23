@@ -283,9 +283,14 @@ def test_recording_runs_beside_a_player_and_starts_at_a_key_picture(link, tmp_pa
         time.sleep(0.005)
     assert read(player, len(sent)) == sent
     goggles.conn.close()  # the cable: nobody has to press Stop for the file to be complete
+    assert wait(lambda: recorder.stats().files == 1)
+    first = recorder.stats()
+    assert first.state == "waiting" and by_index(first.path.read_bytes())
+    recorder.stop()
     assert recorder.join(3.0)
     end = recorder.stats()
     assert (end.state, end.why, end.lost, end.files) == ("saved", "", 0, 1) and end.over
+    assert (end.path, end.size) == (first.path, first.size) and end.seconds > 1
     assert [p.name for p in (tmp_path / "new folder").iterdir()] == [end.path.name]
     assert end.path.name.startswith("CleanFeed-") and end.path.suffix == ".mp4"
     got = by_index(end.path.read_bytes())

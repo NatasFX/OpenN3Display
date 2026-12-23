@@ -143,8 +143,12 @@ FEED_PROBLEMS = {
     "error:thread": "The goggles couldn't start the feed. Try again.",
     "ended:no picture": "Analog stopped sending pictures.",
     "ended:no reader": "Nothing on this PC was reading the feed for 30 seconds.",
-    "ended:picture changed": "The camera changed between NTSC and PAL. Start it again.",
+    "ended:picture changed": "The camera changed between NTSC and PAL.",
 }
+FEED_SILENT = "The goggles didn't answer."
+# Reasons not to start that go away by themselves: the app tries again.
+FEED_WAITS = (FEED_SILENT, *(FEED_PROBLEMS[k] for k in (
+    "error:no session", "error:no picture", "ended:no picture", "ended:picture changed")))
 
 # Device-owned /vendor rw window (runs as su). It takes a mkdir lock tagged with
 # boot_id and pid, remounts rw, and remounts ro when the host writes "done", when
@@ -1328,9 +1332,9 @@ class AnalogController:
         )
         out = r.stdout or ""
         if r.returncode:
-            return False, "The goggles didn't answer."
+            return False, FEED_SILENT
         if "NO_SESSION" in out:
-            return False, "Analog isn't running. Start Analog first."
+            return False, FEED_PROBLEMS["error:no session"]
         if "OLD_FILES" in out:
             return False, "The Analog files on the goggles are older than this app. Update them on the Analog page."
         state = re.search(r"^feed_state=(\S.*)$", out, re.M)

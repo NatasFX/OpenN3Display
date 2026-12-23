@@ -15,8 +15,12 @@ it to `tcp://127.0.0.1:5573` on this PC. The app can also save it to an MP4 by i
 1. Start **Analog** and wait for the picture in the goggles.
 2. Open the **Clean Feed** page and click **Start Clean Feed**. The page shows the pictures per second
    that arrive and how many players are connected.
-3. Click **Stop Clean Feed** when you are done. Stopping Analog, closing the app or pulling the cable
-   also ends it.
+3. Click **Stop Clean Feed** when you are done. **Stop Analog** in the app, starting a stream to the goggles
+   and closing the app also end it.
+
+Anything else only interrupts it: a camera that changes between NTSC and PAL, Analog closed on the goggles, the
+cable pulled, the PC asleep. The page then says what it waits for, and the feed goes on by itself once Analog runs
+and there is a camera picture. OBS and other players stay connected and need no click.
 
 <img src="images/app-clean-feed-off.png" alt="The Clean Feed page before the feed is started" width="70%">
 
@@ -45,9 +49,10 @@ goggles are too. Files are named `CleanFeed-<date>-<time>.mp4`.
   pictures are missing.
 - **It says how to show the picture:** 4:3, or 16:9 with a 16:9 camera. The picture itself stays 640 wide.
   An editor that ignores this needs it set in the clip's properties.
-- **A change between NTSC and PAL starts a new file,** because one MP4 holds one picture size.
+- **An interruption completes the file,** and the recording goes on in a new one when the picture is back: a
+  change between NTSC and PAL, Analog closed, the cable pulled.
 - **It starts at the next key picture,** at most half a second after the click.
-- **Stopping Clean Feed, closing the app or pulling the cable** completes the file. So does a disk with less
+- **Stopping Clean Feed or closing the app** completes the file. So does a disk with less
   than 200 MB left: the recording ends and the page says why.
 - **If the app or the PC crashes,** the file plays up to about the last second. It then has no ordinary index,
   and some editors refuse it (Windows' own video editor does). This repairs it without encoding again:
@@ -64,8 +69,10 @@ goggles are too. Files are named `CleanFeed-<date>-<time>.mp4`.
 6. Right-click the source → **Transform → Edit Transform** and set the size to 1440x1080 (4:3) or
    1920x1080 (16:9 camera).
 
-OBS connects again by itself when Clean Feed starts, stops and starts again, or changes between NTSC and
-PAL: 1.4 to 4.4 seconds with a Reconnect Delay of 1 s, about 10 to 13 with OBS's default of 10 s.
+OBS connects by itself when you start Clean Feed, and again after you stopped and started it: 1.4 to 4.4 seconds
+with a Reconnect Delay of 1 s, about 10 to 13 with OBS's default of 10 s. During an interruption it stays connected
+and shows the new picture 0.4 s after the feed is back, also in the other size. It can then be 0.1 to 0.2 s later
+than before; this did not add up over eight interruptions (OBS 30.2.2, 16 threads, generated stream).
 
 A Media Source holds about one picture for each processor thread of the PC, with or without hardware
 decoding. Measured with OBS 30.2.2 from the app to OBS's output: 0.10 s with 4 threads, 0.18 s with 8,
@@ -110,6 +117,11 @@ While Clean Feed is on:
 - **The app has to stay open.** Closing it stops the feed.
 - **A change between NTSC and PAL ends it.** Start it again. A lost signal, a channel change, a channel
   scan and the picture preset do not: the PC shows noise, or the last picture, until the camera is back.
+- **The app has to be running,** because it brings the picture over USB. It can be minimised. Closing it ends the
+  feed and completes a recording.
+- **A change between NTSC and PAL interrupts it** for a few seconds, while the goggles restart their encoder. A lost
+  signal, a channel change, a channel scan and the picture preset do not: the PC shows noise, or the last picture,
+  until the camera is back.
 - **It needs a camera picture to start.** The size and rate come from the camera.
 - **PAL, camera changes and lost signals were tested on a PC only,** with generated signals (2026-12-22).
 - **The app has to stay open.** Closing it stops the feed and completes a recording.
@@ -122,14 +134,14 @@ While Clean Feed is on:
 | *Analog isn't running. Start Analog first.* | Start Analog on the Analog page or in the goggles. |
 | *The goggles are recording to MP4, and that uses the same encoder.* | Stop the recording, or set the format to AVI. |
 | *The Analog files on the goggles are older than this app.* | Click **Update now** on the Analog page. |
-| *The goggles receive no camera picture.* | Check the channel and the transmitter, then start Clean Feed again. |
+| *The goggles receive no camera picture.* | Check the channel and the transmitter, then start Clean Feed again. If it was on already, it goes on by itself. |
 | *Port 5573 on this PC is in use.* | Close the other program that uses the port (an older player window, for example). |
 | *Analog stopped sending pictures.* | The receiver published nothing for 10 seconds. Check Analog in the goggles and start Clean Feed again. |
 | *The camera changed between NTSC and PAL.* | Start Clean Feed again. |
 | *The video system or picture preset changed on the goggles.* | The camera changed between NTSC and PAL. Start Clean Feed again. |
+| *Clean Feed is waiting* | The text says for what: the cable, Analog or a camera picture. It goes on by itself. |
 | *The disk is almost full.* | The recording ended and is saved. Free some space, or move older clips away. |
 | *The disk was too slow at times, so pictures are missing.* | The disk stood still for about a minute. Close programs that use it heavily. |
-| *The connection to the goggles was lost. Check the USB cable.* | Plug the cable in again; the goggles end their side by themselves after 30 seconds without a reader. |
 
 ## How it works
 
@@ -141,6 +153,8 @@ While Clean Feed is on:
   that connects to port 5573 on this PC. Nothing listens on the network.
 - The worker ends by itself after 30 seconds without a reader or 10 seconds without anything from the
   receiver, so a pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`.
+- When the goggles' end stops, the app starts it again as soon as Analog runs, every 3 seconds at most. The relay
+  keeps its players meanwhile and gives them the new stream from its first key picture, with its own headers.
 - The recording (`src/openn3display/feedrecord.py`) takes the pictures from the relay into a queue; a thread of
   its own writes them, so the disk never holds up the relay. The stream has no clock: each picture gets the
   place on an even 59.94 or 50 a second grid that fits its arrival, and pictures that arrive together after a

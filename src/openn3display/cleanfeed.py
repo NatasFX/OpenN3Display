@@ -4,7 +4,9 @@
 The goggles encode the received picture, without menu or HUD, as H.264 and offer it on their own
 loopback (device/analog-sdr/n3_stream.h). ``adb forward`` brings that port to this PC, and the relay
 here hands it to whoever connects to ``ADDRESS``. The relay is always connected, so the goggles know
-somebody is there; players may come and go, and each one starts at a key picture.
+somebody is there; players may come and go, and each one starts at a key picture. When the goggles' end goes
+away (another video system, Analog closed, the cable out) the players stay connected and wait: ``connect`` gives
+the relay the next stream, and each player goes on at its first key picture, whatever its size.
 
 No Tk and no ADB in this file.
 """
@@ -66,9 +68,11 @@ def parameter_sets(unit: bytes) -> dict[int, bytes]:
 
 
 class Recorder(Protocol):
-    """What the relay needs from feedrecord.py. Neither call may wait."""
+    """What the relay needs from feedrecord.py. No call may wait."""
 
     def add(self, unit: bytes, key: bool, sets: dict[int, bytes]) -> None: ...
+
+    def pause(self) -> None: ...
 
     def stop(self) -> None: ...
 
@@ -102,7 +106,8 @@ class FeedRelay:
         self._frames = 0
         self._viewers: list[_Viewer] = []
         self._sets: dict[int, bytes] = {}
-        self.ended = ""  # why the relay stopped by itself: "link" or "port"
+        self._source: socket.socket | None = None
+        self._next: socket.socket | None = None  # connected, and not yet taken over by the relay's thread
         self.dropped = 0  # pictures not given to a viewer that was behind
         self.recorder: Recorder | None = None  # set from the app's thread; ends with the relay
 
@@ -122,16 +127,28 @@ class FeedRelay:
         except OSError:
             self._close(getattr(self, "_server", None))
             return False, f"Port {self._port} on this PC is in use. Close the program that uses it."
-        try:
-            self._source = socket.create_connection(("127.0.0.1", self._link), timeout=3.0)
-            self._source.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self._source.setblocking(False)
-        except OSError:
+        if not self.connect():
             self._close(self._server)
             return False, "The goggles didn't answer over USB."
         self._thread = threading.Thread(target=self._run, name="clean-feed", daemon=True)
         self._thread.start()
         return True, ""
+
+    def connect(self) -> bool:
+        """Read from the goggles' stream: at the start, and again after it ended."""
+        try:
+            sock = socket.create_connection(("127.0.0.1", self._link), timeout=3.0)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.setblocking(False)
+        except OSError:
+            return False
+        with self._lock:
+            if self._stop.is_set():
+                self._close(sock)
+                return False
+            self._close(self._next)
+            self._next = sock
+        return True
 
     def stop(self) -> None:
         self._stop.set()
@@ -142,6 +159,12 @@ class FeedRelay:
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def linked(self) -> bool:
+        """Whether the goggles' stream is there. Without it the players wait."""
+        with self._lock:
+            return self._source is not None or self._next is not None
 
     def stats(self) -> FeedStats:
         with self._lock:
@@ -159,30 +182,33 @@ class FeedRelay:
 
     def _run(self) -> None:
         sel = selectors.DefaultSelector()
-        sel.register(self._source, selectors.EVENT_READ, "source")
         sel.register(self._server, selectors.EVENT_READ, "server")
         rest = b""
         try:
             while not self._stop.is_set():
+                if self._next is not None:
+                    self._unlink(sel)
+                    with self._lock:
+                        self._source, self._next = self._next, None
+                    sel.register(self._source, selectors.EVENT_READ, "source")
+                    rest = b""
                 for key, events in sel.select(timeout=0.2):
                     if key.data == "source":
                         try:
-                            data = self._source.recv(1 << 18)
+                            data = key.fileobj.recv(1 << 18)
                         except BlockingIOError:
                             continue
                         except OSError:
                             data = b""
-                        if not data:
-                            self.ended = "link"
-                            return
                         units, rest = split_units(rest + data)
-                        if len(rest) > 4 << 20:  # not a stream of ours
-                            self.ended = "link"
-                            return
                         for unit in units:
                             self._unit(unit, sel)
+                        if not data or len(rest) > 4 << 20:  # the end, or not a stream of ours
+                            self._unlink(sel)
                     elif key.data == "server":
                         self._accept(sel)
+                    elif events & selectors.EVENT_READ and self._left(key.data):
+                        self._drop(key.data, sel)
                     elif events & selectors.EVENT_WRITE:
                         self._send(key.data, sel)
                 self._count(0, 0)
@@ -192,11 +218,38 @@ class FeedRelay:
             for v in self._viewers:
                 self._close(v.sock)
             self._viewers = []
-            self._close(self._source)
+            with self._lock:
+                self._stop.set()  # connect() must not leave a socket behind
+                self._close(self._source)
+                self._close(self._next)
+                self._source = self._next = None
+                self._stats = FeedStats(frames=self._frames)
             self._close(self._server)
             sel.close()
-            with self._lock:
-                self._stats = FeedStats(frames=self._frames)
+
+    def _unlink(self, sel: selectors.BaseSelector) -> None:
+        """The goggles' stream ended. The next one starts with a key picture and its own headers."""
+        if self._source is None:
+            return
+        sel.unregister(self._source)
+        self._close(self._source)
+        with self._lock:
+            self._source = None
+        self._sets = {}
+        for viewer in self._viewers:
+            viewer.wait_key = True
+        if self.recorder is not None:
+            self.recorder.pause()
+
+    @staticmethod
+    def _left(viewer: _Viewer) -> bool:
+        """A player that left sends an end, or an error: both read as "no data"."""
+        try:
+            return viewer.sock.recv(4096) == b""
+        except BlockingIOError:
+            return False
+        except OSError:
+            return True
 
     def _accept(self, sel: selectors.BaseSelector) -> None:
         try:
@@ -251,14 +304,7 @@ class FeedRelay:
         if recorder is not None:
             recorder.add(unit, key, self._sets)
         for viewer in list(self._viewers):
-            # A player that left sends an end, or an error: both read as "no data".
-            try:
-                if viewer.sock.recv(4096) == b"":
-                    self._drop(viewer, sel)
-                    continue
-            except BlockingIOError:
-                pass
-            except OSError:
+            if self._left(viewer):
                 self._drop(viewer, sel)
                 continue
             have_sets = 7 in kinds or (7 in self._sets and 8 in self._sets)

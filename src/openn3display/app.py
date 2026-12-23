@@ -22,7 +22,7 @@ import traceback
 from typing import Any, Callable
 
 from . import __app_name__, __version__, update
-from .analog import AnalogController
+from .analog import FEED_SILENT, FEED_WAITS, AnalogController
 from .cleanfeed import ADDRESS, FEED_NAME, FeedRelay, player_command
 from .config import StreamConfig, load_settings, save_settings
 from .device import DeviceController, stop_bundled_adb_server
@@ -42,6 +42,7 @@ from .usb_state import UsbState, goggles_on_usb
 
 PAGES = ("Analog", "Stream", FEED_NAME, "Device", "Logs")
 WATCH_MS = 1500
+FEED_RETRY_S = 3.0
 CLIPS_DIR = Path.home() / "Videos" / "OpenN3Display"
 
 
@@ -103,6 +104,7 @@ class OpenN3DisplayApp(tk.Tk):
         self._stats_queue: queue.Queue[StreamStats] = queue.Queue(maxsize=16)
         self._stream_worker: StreamWorker | None = None
         self._feed_relay: FeedRelay | None = None
+        self._feed_retry, self._feed_fails = 0.0, 0  # when to start the goggles' end again; failures in a row
         self._feed_recorder: FeedRecorder | None = None  # until its file is complete
         self._started_device = False
         self._fsm = StateMachine()
@@ -316,10 +318,9 @@ class OpenN3DisplayApp(tk.Tk):
             self._stream.show_stats(latest)
         relay = self._feed_relay
         if relay is not None:
-            if relay.running:
-                self._feed_page.show_stats(relay.stats())
-            elif self.m.feed and self._fsm.is_idle:
-                self._feed_ended()  # the goggles closed the feed, or the cable is out
+            self._feed_page.show_stats(relay.stats())
+            if self.m.feed:
+                self._follow_feed(relay)
         self._show_recording()
 
     def _register_global_hotkey(self) -> None:
@@ -499,17 +500,11 @@ class OpenN3DisplayApp(tk.Tk):
         if live.running and live.channel and live.channel != m.live.channel:
             self._analog.choose(live.channel[0], int(live.channel[1:]))
         m.live, m.dji_screen = live, dji_screen
-        if m.feed and not live.running:
-            self._feed_drop()
-            self._notify(f"{FEED_NAME} stopped", "Analog was closed on the goggles.", page=FEED_NAME)
 
     def _forget_goggles(self) -> None:
         m = self.m
         self._lost = 0
         m.goggles, m.live, m.dji_screen, m.fast_ready = None, Live(), None, False
-        if m.feed:
-            self._feed_drop()
-            self._notify(f"{FEED_NAME} stopped", "The goggles are no longer connected.", page=FEED_NAME)
         if m.setup in ("review", "battery"):
             m.setup = ""
         if m.uninstall == "ask":
@@ -881,7 +876,7 @@ class OpenN3DisplayApp(tk.Tk):
         if relay is not None:
             relay.stop()
         self._on_feed_record_stop()
-        self.m.feed = False
+        self.m.feed, self.m.feed_wait = False, None
         self._feed_page.clear_stats()
 
     def _on_feed_start(self) -> None:
@@ -905,7 +900,8 @@ class OpenN3DisplayApp(tk.Tk):
         def after() -> None:
             if self._feed_recorder is None:
                 self.m.feed_rec = None  # the last recording's result has been seen by now
-            self._set(feed=True, feed_wide=bool(wide and wide[0]))
+            self._feed_fails = 0
+            self._set(feed=True, feed_wait=None, feed_wide=bool(wide and wide[0]))
 
         self._analog_op("feed", f"Starting {FEED_NAME}", start, f"{FEED_NAME} didn't start", after=after, page=FEED_NAME)
 
@@ -913,27 +909,62 @@ class OpenN3DisplayApp(tk.Tk):
         if not self.m.feed:
             return
         self._feed_drop()
+        if self.m.goggles is None or not self.m.live.running:  # nothing of it is left on the goggles
+            self._render()
+            return
         self._analog_op("feed", f"Stopping {FEED_NAME}", lambda c: (c.stop_feed()[0], f"{FEED_NAME} may still be "
                         "running on the goggles. It ends by itself within half a minute."),
                         f"{FEED_NAME} didn't stop cleanly", page=FEED_NAME)
 
-    def _feed_ended(self) -> None:
-        """The feed stopped without being asked to: find out why and say so."""
+    def _follow_feed(self, relay: FeedRelay) -> None:
+        """Keep the feed on. The goggles' end stops when the camera changes between NTSC and PAL, when Analog is
+        closed and some time after the cable is out: start it again as soon as they can. The players stay."""
+        m, now = self.m, time.monotonic()
+        if not relay.running:
+            self._feed_drop()
+            self._notify(f"{FEED_NAME} stopped", "This PC's end of it failed. Start it again.", page=FEED_NAME)
+            return
+        if relay.linked:
+            if m.feed_wait is not None:
+                self._set(feed_wait=None)
+            return
+        if m.feed_wait is None:
+            self._set(feed_wait="")
+        if not self._fsm.is_idle or m.goggles is None or not m.live.running or now < self._feed_retry:
+            return
+        self._feed_retry = now + FEED_RETRY_S
+        cfg = self.cfg
+
+        def again() -> None:
+            ctl = AnalogController(cfg, on_log=self._log)
+            why = ctl.stop_feed()[1]  # also waits until the one before has given the encoder back
+            if why:
+                self._log(f"{FEED_NAME}: {why}")
+            ok, msg = ctl.start_feed()
+            if ok and self._feed_relay is None:  # stopped by the user in the meantime
+                ctl.stop_feed()
+                return
+            wide = msg == "wide"
+            if ok and not relay.connect():
+                ok, msg = False, FEED_SILENT
+            self._safe_after(0, lambda: self._feed_tried(relay, ok, msg, wide))
+
+        self._tasks.submit_background("feed", again)
+
+    def _feed_tried(self, relay: FeedRelay, ok: bool, msg: str, wide: bool) -> None:
+        if relay is not self._feed_relay:
+            return
+        if ok:
+            self._feed_fails = 0
+            self._set(feed_wide=wide)
+            return
+        self._feed_retry = time.monotonic() + FEED_RETRY_S
+        self._feed_fails = 0 if msg in FEED_WAITS else self._feed_fails + 1
+        if self._feed_fails < 3:
+            self._set(feed_wait=msg)
+            return
         self._feed_drop()
-        reason: list[str] = []
-
-        def ask(ctl: AnalogController) -> tuple[bool, str]:
-            reason.append(ctl.stop_feed()[1])
-            return True, ""
-
-        def after() -> None:
-            why = reason[0] if reason else ""
-            if not why:
-                why = ("The connection to the goggles was lost. Check the USB cable." if self.m.live.running
-                       else "Analog was closed on the goggles.")
-            self._notify(f"{FEED_NAME} stopped", why, page=FEED_NAME)
-
-        self._analog_op("feed", f"{FEED_NAME} ended", ask, f"{FEED_NAME} stopped", after=after, page=FEED_NAME)
+        self._notify(f"{FEED_NAME} stopped", last_line(msg), page=FEED_NAME)
 
     def _on_feed_copy(self) -> None:
         self.clipboard_clear()
@@ -978,6 +1009,7 @@ class OpenN3DisplayApp(tk.Tk):
             if self._feed_relay is not None:
                 self._feed_relay.recorder = None
             self._log(f"{FEED_NAME} recording: {now.state}, {now.seconds:.1f} s, {now.path or 'no file'}"
+                      f"{f' and {now.files - 1} before it' if now.files > 1 else ''}"
                       f"{f', {now.lost} pictures lost' if now.lost else ''}. {now.why}".rstrip())
         self._feed_page.show_recording(self.m)
 
@@ -992,6 +1024,7 @@ class OpenN3DisplayApp(tk.Tk):
             if not self._streaming:
                 self._notify("The goggles are busy", "Wait until the current step has finished.")
             return
+        self._feed_drop()  # this ends Analog
         cfg = self.cfg
         try:
             save_settings(cfg)
