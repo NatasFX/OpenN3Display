@@ -568,7 +568,7 @@ def feed_hero(m: Model) -> FeedHero:
         shape = "16:9" if m.feed_wide else "4:3"
         return FeedHero(f"{FEED_NAME} is on",
                         f"The picture is 640 wide, as received, and meant to be shown {shape}. "
-                        "Recording to MP4 on the goggles waits until you stop this; AVI still works.",
+                        "The goggles do not record while the USB cable is in; record here instead.",
                         f"Stop {FEED_NAME}", "feed_stop", True)
     if m.goggles is None:
         return FeedHero(FEED_NAME, "Connect the goggles first.", f"Start {FEED_NAME}", "feed", False)
