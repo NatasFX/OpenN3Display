@@ -109,6 +109,8 @@ While Clean Feed is on:
 - **Expect no recording on the goggles,** neither MP4 nor AVI (see above).
 - **Fewer pictures may reach the PC than the goggles show.** With Low Latency off, 48 to 57 of 60 pictures
   a second were sent on the bench (N3, 2026-12-22). The goggles' own screen stayed at 60.
+- **Fewer pictures may reach the PC than the goggles show.** With Low Latency off, 48 to 60 of 60 pictures
+  a second were sent on the bench (N3, 2026-12-22 and 23). The goggles' own screen stayed at 60.
 - **It costs the goggles a little time.** The picture reached the goggles' screen 0.1 to 0.3 ms later in one
   session and about 2.4 ms later in another. Turn it off when you need the shortest delay.
 - **The PC picture is later than the goggles' picture.** How much has not been measured from camera to
@@ -126,6 +128,7 @@ While Clean Feed is on:
 - **PAL, camera changes and lost signals were tested on a PC only,** with generated signals (2026-12-22).
 - **The app has to stay open.** Closing it stops the feed and completes a recording.
 - **A change of video system or picture preset ends it.** Start it again.
+- **PAL, a change to another camera, and lost signals were tested on a PC only,** with generated signals (2026-12-22).
 
 ## Messages
 
