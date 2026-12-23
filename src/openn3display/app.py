@@ -28,6 +28,7 @@ from .config import StreamConfig, load_settings, save_settings
 from .device import DeviceController, stop_bundled_adb_server
 from .diagnostics import RotatingLogWriter, export_support_bundle, log_file_path
 from .feedrecord import FeedRecorder
+from .feedwindow import FeedWindow
 from .flow import Live, Model, Strip, app_update_notice, device_rows, last_line, side
 from .gpu_probe import detect_best_encoder
 from .hotkey import GlobalHotkey
@@ -77,6 +78,19 @@ def monitor_count() -> int:
     return max(1, ctypes.windll.user32.GetSystemMetrics(80))  # SM_CMONITORS
 
 
+def dark_title_bar(window: tk.Tk | tk.Toplevel) -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        val = ctypes.c_int(1)
+        for attr in (20, 19):
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
+
+
 class OpenN3DisplayApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -88,7 +102,7 @@ class OpenN3DisplayApp(tk.Tk):
         width, height = min(px(880), self.winfo_screenwidth()), min(px(670), self.winfo_screenheight() - px(90))
         self.geometry(f"{width}x{height}")
         self.minsize(width, min(height, px(520)))
-        self._dark_title_bar()
+        dark_title_bar(self)
 
         settings_warnings: list[str] = []
         self.cfg = load_settings(on_warn=settings_warnings.append)
@@ -104,6 +118,7 @@ class OpenN3DisplayApp(tk.Tk):
         self._stats_queue: queue.Queue[StreamStats] = queue.Queue(maxsize=16)
         self._stream_worker: StreamWorker | None = None
         self._feed_relay: FeedRelay | None = None
+        self._feed_window: FeedWindow | None = None
         self._feed_retry, self._feed_fails = 0.0, 0  # when to start the goggles' end again; failures in a row
         self._feed_recorder: FeedRecorder | None = None  # until its file is complete
         self._started_device = False
@@ -144,18 +159,6 @@ class OpenN3DisplayApp(tk.Tk):
         self.after(update.FIRST_CHECK_MS, self._app_update_tick)
 
     # ------------------------------------------------------------ Window --
-
-    def _dark_title_bar(self) -> None:
-        if sys.platform != "win32":
-            return
-        try:
-            self.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
-            val = ctypes.c_int(1)
-            for attr in (20, 19):
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val))
-        except Exception:
-            pass
 
     def _build_ui(self) -> None:
         t, px = self.theme, self.theme.px
@@ -872,6 +875,9 @@ class OpenN3DisplayApp(tk.Tk):
     def _feed_drop(self) -> None:
         """Stop this PC's end of the feed. The goggles' end is stopped by whoever calls this, or ends
         by itself once nobody reads it."""
+        window, self._feed_window = self._feed_window, None
+        if window is not None:
+            window.close()
         relay, self._feed_relay = self._feed_relay, None
         if relay is not None:
             relay.stop()
@@ -974,9 +980,13 @@ class OpenN3DisplayApp(tk.Tk):
         ffplay = find_ffplay()
         if not ffplay or not self.m.feed:
             return
+        if self._feed_window is not None and self._feed_window.open:
+            self._feed_window.deiconify()
+            self._feed_window.lift()
+            return
         try:
-            subprocess.Popen(player_command(ffplay, self.m.feed_wide), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._feed_window = FeedWindow(self, player_command(ffplay, self.m.feed_wide),
+                                           (960 if self.m.feed_wide else 720, 540), dark_title_bar)
         except OSError as exc:
             self._notify("The preview didn't open", str(exc), page=FEED_NAME)
 
