@@ -137,6 +137,10 @@ surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the fi
 - `[LIVE]` **One field the display thread never drew**, because something held it up for about 30 ms, costs 3 fields one refresh late,
   down from 13. Forced in one field of 300: 3 fields in 8 of 8 cases, no late field. It also happens by itself, now and then.
   What holds the thread up is not known. Two fields in a row still cost about 15 `[MODEL]`.
+- `[LIVE]` **The end of a field is timed by the sample clock**, not by the arrival of its last block. The radio sends blocks of up to 1 ms on
+  its own 1 ms tick, so the arrivals were 14.6 to 19.0 ms apart (60 859 fields) while the camera's fields vary by 0.03 ms. Now the ends are
+  16.4 to 16.9 ms apart. One arrival 2.3 ms out of step paused Ultra for 12 fields before, and a like one no longer did (one case each).
+  A field that is really late keeps its arrival time. No change in latency.
 - `[LIVE]` **Two fields may end up to 2 ms more or less than one period apart**, since two antennas deliver in 1 ms steps. With
   1.4 ms Ultra fell back 23 times in about a minute, with 2 ms 2 times.
 - `[LIVE]` **Phase:** the VSYNC comes about 1.5 ms after the end of the field, 1 ms earlier than in the first version. In four locks each way

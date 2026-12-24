@@ -43,6 +43,7 @@ static int fast_fault, fast_active;
 #include "n3_rt_budget.h"
 #include "n3_log_ring.h"
 #include "n3_freeze.h"
+#include "n3_field_clock.h"
 #include "n3_lat_stats.h"   /* n3_lat_capture_us: slot.ts_us = field arrival (renderer lat_us=) */
 #include "sdr_shm3.h"
 #include "analg3n_version.h"
@@ -4761,6 +4762,7 @@ static void demod_worker_main(void)
     u32 p_arr_n = 0u;
     u64 p_q_us = 0ULL;   /* stream ahead of the decoder when it starts the closing step */
     u64 step_need = 0ULL;
+    n3_field_clock field_clock = { 0 };
     n3_freeze fz;
     mset(&fz, 0, sizeof fz);
     u64 majflt = thread_major_faults();   /* at the last [perf] line */
@@ -4902,11 +4904,12 @@ static void demod_worker_main(void)
             log_abnormal_field(&o, t1, cur_epoch, g_shm_seq_counter + 1, late);
 #endif
             const u32 fnum = ++g_pipe_frames;
-            /* field's last samples in: stamped on the slot (lat_us=) and timed below (arr2buf_us=) */
+            /* field's last samples in: timed below (arr2buf_us=), and by the sample clock on the slot (lat_us=, Ultra) */
             const u64 arr = (!late && step_need) ? bb_arrival_us(step_need) : 0ULL;
+            const u64 field_end = n3_field_end(&field_clock, step_need, arr, g_cv_fs);
             const u64 r0 = now_us();
             render_live_video_canvas(cur_freq, BAND_NAMES[cur_band], cur_ch, dbm, cur_ant, hs,
-                                     ++g_shm_seq_counter, 1, NULL, 0u, arr);
+                                     ++g_shm_seq_counter, 1, NULL, 0u, field_end);
             const u64 r1 = now_us();
             p_ren_us += r1 - r0;
             n3_freeze_max(&fz.file, r1 - r0);
