@@ -134,6 +134,11 @@ surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the fi
   20 fields (0.33 s) one refresh late; with one forced every 300 fields, none in 9 events now. Two in a row still pause Ultra for 12
   fields: with a real torch 1 of 11 light changes did. The decoder now finds the sync at the new level: no poor field in 18 light
   changes, about half as bright as those 11.
+- **A strong light** still cost 1 to 3 fields with poor sync in 5 of 5 light changes `[LIVE]`. The level moves so far down that the
+  sync tip leaves the 10 MHz filter of the receiver: tuned 2 MHz beside the channel, the pulse is gone and the back porch behind it is
+  still flat `[LIVE]`. The decoder now keeps such lines on the line grid, for 8 fields at most, and takes the level from the porch.
+  In a recorded signal with such a step added: no poor field up to 2.5 sync heights, up to 11 before `[MODEL]`. With a
+  strong torch in Ultra: no poor field and no pause in 6 light changes `[LIVE]`.
 - `[LIVE]` **One field the display thread never drew**, because something held it up for about 30 ms, costs 3 fields one refresh late,
   down from 13. Forced in one field of 300: 3 fields in 8 of 8 cases, no late field. It also happens by itself, now and then.
   What holds the thread up is not known. Two fields in a row still cost about 15 `[MODEL]`.

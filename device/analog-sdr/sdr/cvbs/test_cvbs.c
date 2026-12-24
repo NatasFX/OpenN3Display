@@ -214,6 +214,8 @@ static double g_tilt;                    /* drift of all levels along a field (A
 static double g_detune;                  /* raw steps of 60 kHz that the transmitter is above the tuning */
 /* A change of light on an AC-coupled transmitter: all levels jump by g_step codes at g_step_at s, and come back with g_step_tau */
 static double g_step, g_step_at, g_step_tau;
+/* The end of the receiver's filter: a level below g_cut comes out a little above it, as measured on the goggles */
+static double g_cut;
 /* The radio's DC offset jumps on its 1 ms clock: for 50 samples the carrier is off centre by g_dc of its own size */
 static double g_dc;
 static double g_gap;                     /* lines missing from the stream after 0.15 s, without a mark */
@@ -306,6 +308,7 @@ static run_t run(const gen_t *g, long n, void (*cb)(const cvbs_t *, int, void *)
             else code = atan2(q * pi_ - i * pq_, i * pi_ + q * pq_) * 127.0 / M_PI;
             pi_ = i; pq_ = q;
         }
+        if (g_cut != 0.0 && code < g_cut) code = g_cut + 12;
         long c = lround(code);
         sig[k] = (int8_t)(c < -127 ? -127 : (c > 127 ? 127 : c));
     }
@@ -1830,7 +1833,7 @@ static void test_raw_grid(int second, const char *path, int intervals)
 }
 
 /* No field may lose its sync when the light changes, and the picture comes back to its brightness. */
-static struct { int n, poor; double before, worst; } g_sc;
+static struct { int n, poor; double before, worst, at, moved; } g_sc;
 static void step_field(const cvbs_t *d, int idx, void *ctx)
 {
     (void)ctx;
@@ -1844,7 +1847,11 @@ static void step_field(const cvbs_t *d, int idx, void *ctx)
         }
     g_sc.n++;
     g_sc.poor += d->active_h_edges * 2 < d->rows;
-    if (idx < 9) g_sc.before = y;
+    const double line = d->gb * (d->std->id == CVBS_PAL ? 15625 : 15734.2657) / d->cfg.fs, t = cvbs_gt(d, d->lam0 + 100) * line / d->gb;
+    if (idx < 9) { g_sc.before = y; g_sc.at = t - floor(t); }
+    double moved = fabs(t - floor(t) - g_sc.at);
+    if (moved > 0.5) moved = 1 - moved;
+    if (moved > g_sc.moved) g_sc.moved = moved;
     if (idx >= 12 && fabs(y - g_sc.before) > g_sc.worst) g_sc.worst = fabs(y - g_sc.before);
 }
 
@@ -1862,6 +1869,24 @@ static void test_light_step(void)
         CHECK(g_sc.n >= 8 && g_sc.poor == 0, "a change of light loses no field");
         CHECK(g_sc.worst < 0.3, "the picture follows the new level");
     }
+}
+
+/* A strong light moves the sync tips out of the receiver's filter for a few fields: the line grid must go on by itself. */
+static void test_strong_light(void)
+{
+    const double jump[] = { -1.5, -2.0, -2.5 };
+    for (int pal = 0; pal < 2; pal++)
+        for (int i = 0; i < 3; i++) {
+            gen_t g = { std_of(pal), 15.36e6, 24, 0.6, 0, 0 };
+            memset(&g_sc, 0, sizeof g_sc);
+            g_step = 22 * jump[i]; g_step_at = pal ? 0.245 : 0.205; g_step_tau = 0.1; g_cut = -75;
+            run(&g, (long)((pal ? 0.55 : 0.45) * g.fs), step_field, 0);
+            g_step = g_cut = 0.0;
+            printf("%s strong light %+.1f sync: %d fields, %d without sync, lines moved by %.2f us, brightness off by %.3f\n",
+                   pal ? "PAL" : "NTSC", jump[i], g_sc.n, g_sc.poor, g_sc.moved * (pal ? 64.0 : 63.556), g_sc.worst);
+            CHECK(g_sc.n >= 8 && g_sc.poor == 0, "a strong light loses no field");
+            CHECK(g_sc.moved * 64 < 0.4, "the lines stay in place");
+        }
 }
 
 /* Short light or dark lines: 12-pixel pieces that stand out of an even picture, a field */
@@ -2049,6 +2074,7 @@ int main(int argc, char **argv)
     test_h_return();
     test_level_drift();
     test_light_step();
+    test_strong_light();
     test_dc_lines();
     test_carrier();
     test_phase1a();

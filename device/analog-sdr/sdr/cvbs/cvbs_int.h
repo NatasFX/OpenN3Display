@@ -91,6 +91,7 @@ struct cvbs {
 
     /* levels (codes, polarity applied) */
     float   tip, blank, sync_h;     /* slow averages: slicing, clip limits, telemetry */
+    int     cut_run;                 /* lines since the last sync pulse, all kept by their back porch */
     float   shift_at; int shift_run; /* lines in a row at one level far from `blank`, and that level */
     float   black, black_at[NAL];   /* picture black: follows the level drift along a field, one value per line */
     float   depth, depth_f;         /* picture contrast: sync depth averaged over fields / used for this field */
@@ -183,6 +184,7 @@ void   cvbs_grid_add(cvbs_t *d, int64_t lam, double t);
 void   cvbs_grid_fit(cvbs_t *d);
 void   cvbs_coast_blanking(cvbs_t *d, const cvbs_view_t *v, int first, int end);
 int    cvbs_grid_resume(cvbs_t *d, float *errors, int n, int tried);
+int    cvbs_porch(const cvbs_t *d, const cvbs_view_t *v, double pred, float *blank, float *x);
 int    cvbs_measure(const cvbs_t *d, const cvbs_view_t *v, double pred, double win, double *edge, float *tip, float *blank,
                     float *x);   /* x: LRAW scratch */
 void   cvbs_vsync_check(cvbs_t *d, const cvbs_view_t *v);

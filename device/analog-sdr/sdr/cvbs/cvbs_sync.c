@@ -155,6 +155,12 @@ int cvbs_grid_resume(cvbs_t *d, float *errors, int n, int tried)
 
 /* ---------------------------------------------------------------- one H edge */
 
+#ifndef FILTER_EDGE
+#define FILTER_EDGE 4.5e6f              /* Hz: below this the 10 MHz filter of the receiver cuts the sync tip */
+#endif
+#ifndef PORCH_FLAT
+#define PORCH_FLAT 0.3f                /* sync heights: the burst and a little noise */
+#endif
 #ifndef SHIFT_MIN
 #define SHIFT_MIN 0.3f                 /* sync heights: smaller shifts are left to the tracked level */
 #endif
@@ -227,6 +233,22 @@ int cvbs_measure(const cvbs_t *d, const cvbs_view_t *v, double pred, double win,
     }
     *edge += (double)s0;
     return ok;
+}
+
+/* A strong light moves the sync tip out of the receiver's filter: the pulse is gone, the back porch behind it is not.
+ * Returns 1 for a flat porch at the place the grid predicts, when the tip below it would be outside the filter. */
+int cvbs_porch(const cvbs_t *d, const cvbs_view_t *v, double pred, float *blank, float *x)
+{
+    const double spu = d->spu;
+    const int64_t s0 = (int64_t)m_floor(pred + 5.4 * spu);
+    const int n = (int)(3.2 * spu);
+    if (s0 < 0 || n > 160 || !avail(v, (double)s0, (double)(s0 + n))) return 0;
+    float dev[160];
+    for (int i = 0; i < n; i++) dev[i] = x[i] = cvbs_vget(d, v, (uint64_t)(s0 + i));
+    *blank = median_f(x, n);
+    if ((*blank - d->sync_h) * (float)d->cfg.fs > -256.0f * FILTER_EDGE) return 0;
+    for (int i = 0; i < n; i++) dev[i] = m_fabsf(dev[i] - *blank);
+    return median_f(dev, n) < PORCH_FLAT * d->sync_h;
 }
 
 /* ---------------------------------------------------------------- V-sync */
@@ -537,6 +559,7 @@ int cvbs_acquire(cvbs_t *d, const cvbs_view_t *v, int probe)
     d->tip = tip;
     d->blank = blank;
     d->sync_h = blank - tip;
+    d->cut_run = 0;
     d->black = blank;
     d->depth = d->depth_f = d->sync_h;
 

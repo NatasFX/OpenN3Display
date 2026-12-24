@@ -477,6 +477,9 @@ static void load_slice(int i0, int i1, int sl, void *ctx)
  * (average over ~BLACK_LINES), and its contrast from many fields (~DEPTH_LINES), fixed within a field. */
 #define BLACK_LINES 16
 #define DEPTH_LINES 1024
+#ifndef CUT_LINES
+#define CUT_LINES 2100                /* 8 fields of NTSC without one sync pulse */
+#endif
 #ifndef SHIFT_LINES
 #define SHIFT_LINES 8                 /* lines in a row before a new level is taken for a change of light */
 #endif
@@ -484,7 +487,7 @@ static void load_slice(int i0, int i1, int sl, void *ctx)
 typedef struct {
     cvbs_t *d; const cvbs_view_t *v; int64_t lo;
     double win;
-    double e[MEAS_MAX]; float tp[MEAS_MAX], bl[MEAS_MAX]; signed char st[MEAS_MAX];   /* -1 in a hole, 0, 1 found, 2 at its own level */
+    double e[MEAS_MAX]; float tp[MEAS_MAX], bl[MEAS_MAX]; signed char st[MEAS_MAX], cut[MEAS_MAX]; float pb[MEAS_MAX];   /* -1 in a hole, 0, 1 found, 2 at its own level */
 } meas_job_t;
 
 static void meas_slice(int i0, int i1, int sl, void *ctx)
@@ -493,9 +496,11 @@ static void meas_slice(int i0, int i1, int sl, void *ctx)
     cvbs_t *d = j->d;
     for (int i = i0; i < i1; i++) {
         double pred = cvbs_gt(d, j->lo + i);
+        j->cut[i] = 0;
         if (cvbs_in_hole(j->v, pred - 2.0 * d->spu, pred + 10.0 * d->spu)) { j->st[i] = -1; continue; }
         j->st[i] = (signed char)cvbs_measure(d, j->v, pred, j->win, &j->e[i], &j->tp[i], &j->bl[i],
                                              d->scr[sl & (NSL - 1)].raw);
+        if (j->st[i] != 1) j->cut[i] = (signed char)cvbs_porch(d, j->v, pred, &j->pb[i], d->scr[sl & (NSL - 1)].raw);
     }
 }
 
@@ -512,6 +517,27 @@ static void meas_shifted(meas_job_t *j, int n, int allow)
     }
     const signed char found = allow && agree >= 4 && agree * 2 >= missed;
     for (int i = 0; i < n; i++) if (j->st[i] == 2) j->st[i] = found;
+}
+
+/* Lines without a sync pulse are kept on the line grid when most of them have a flat porch at one new level. */
+static void meas_cut(meas_job_t *j, int n, int allow)
+{
+    int missed = 0, agree = 0, prev = -1;
+    for (int i = 0; i < n; i++) {
+        missed += j->st[i] == 0;
+        if (j->st[i] != 0 || !j->cut[i]) continue;
+        agree += prev >= 0 && m_fabsf(j->pb[i] - j->pb[prev]) < 0.15f * j->d->sync_h;
+        prev = i;
+    }
+    const int keep = allow && agree >= 4 && agree * 3 >= missed * 2 && j->d->cut_run < CUT_LINES;
+    for (int i = 0; i < n; i++) {
+        j->cut[i] = keep && j->st[i] == 0 && j->cut[i];
+        if (!j->cut[i]) continue;
+        j->st[i] = 1;
+        j->e[i] = cvbs_gt(j->d, j->lo + i);
+        j->bl[i] = j->pb[i];
+        j->tp[i] = j->pb[i] - j->d->sync_h;
+    }
 }
 
 static void render_slice(int i0, int i1, int sl, void *ctx)
@@ -886,6 +912,7 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
     mj.win = (recovering ? 3.0 : 1.0) * d->spu;
     run_slices(d, (int)(hi - lo + 1), meas_slice, &mj);    /* measure in parallel, feed the grid in order */
     meas_shifted(&mj, (int)(hi - lo + 1), !recovering);
+    meas_cut(&mj, (int)(hi - lo + 1), !recovering && d->locked);
     /* A few false pulses must not steer the flywheel or extend its timeout. */
     float errors[MEAS_MAX];
     for (int i = 0; i <= hi - lo; i++) {
@@ -937,7 +964,8 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
         if (!valid) continue;
         if (lam >= row_lam(d, 0) && lam < row_lam(d, d->rows))
             d->active_h_edges++;
-        cvbs_grid_add(d, lam, mj.e[i]);
+        if (mj.cut[i]) d->cut_run++;
+        else { d->cut_run = 0; cvbs_grid_add(d, lam, mj.e[i]); }
         last = lam;
         /* The porch and tip are already medians. Reject large, isolated
          * shifts and slew the black reference from the first valid line.
