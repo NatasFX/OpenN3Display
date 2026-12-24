@@ -1264,6 +1264,19 @@ The eight captures of §27.9 through the decoder, bright patch, rows 56-59 again
 
 Scripts and captures: `build/bench/dcq/` (`dctrack.py`, `step.py`, `fixsim*.py`, `proto*.py`, `ctest.py`, `stepseg.py`, `replay_dcf.c`, `iq/`, and `live/` for the goggles test: `home.sh`, `run4.sh`, `fm.py`, `dec.c`, `dec_log.c`, `lev.c`), not in git.
 
+### 27.12 Short lines that were left (2026-12-24)
+
+A few short light or dark pieces of line were still there, in Standard and Ultra. They are already in the received samples: spikes in a row,
+about 3 us long, in step with the 1 ms clock of 27.1. `[ASSUMPTION]` The offset jump of 27.6, with the carrier turning against it; no I/Q was taken.
+The spike repair handled single spikes only, and one past +-127 comes out with the other sign, so the mean of the stretch is wrong too.
+
+The decoder now finds such a stretch (four jumps or more, up to 260 samples) and draws it from the lines above and below, as the
+streak filter does. A longer one counts as weak signal and stays.
+
+- `[LIVE]` Strong ones, per minute, one session with all versions: Ultra 766 to 32, Standard 838 to 88.
+- `[MODEL]` Jump of 0.9 and 1.2 of the carrier, NTSC and PAL: 40 to 56 pieces a field before, 4 or fewer now (`test_dc_lines`).
+- Not tested on the goggles: PAL, a weak signal.
+
 ## 28. Two antennas in one format (2026-12-15)
 
 Tested on the goggles with a temporary hook on 15-16 December. The shipped radio hooks are unchanged.

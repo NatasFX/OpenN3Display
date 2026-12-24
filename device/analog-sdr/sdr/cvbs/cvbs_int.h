@@ -46,6 +46,7 @@ typedef struct {
     int     ok;                      /* 0 = in a hole / not available */
     int     dead;                    /* not ok because it was received, but holds no signal */
     int     bbad;                    /* lone burst outlier (cvbs_line_chroma_ref): chroma muted, out of the comb */
+    int   beat0, beat1;              /* pixels [beat0, beat1) broken by a DC jump of the receiver, none: equal */
     int   nclk, nin;               /* FM clicks removed / input samples (noise telemetry) */
     float nzy;                     /* weak_adapt / chroma_smooth: mean |px - pedestal| on the porch after the burst */
 } cvbs_aline_t;
@@ -205,6 +206,8 @@ void   cvbs_line_render(const cvbs_t *d, int64_t lam, const cvbs_rowc_t *rc, cvb
 int    cvbs_despike_line(const cvbs_t *d, int64_t lam, float blank, int color, const float *s, const float *u,
                          const float *w, cvbs_scr_t *sc, float *out);
 void   cvbs_sharpen_chunk_f32(const float *y, float *Y, float thr, float k, float pmax);   /* test hook */
+
+#define BEAT_MAX 260                 /* samples: a longer broken stretch is a weak signal, not a DC jump */
 
 /* Despiker (cfg.despike), thresholds as fractions of the picture span (blank .. white). */
 #define DSP_MIN   0.14f              /* both notched line differences at least this large (~31 Y codes) ... */
