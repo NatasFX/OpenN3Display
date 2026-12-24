@@ -115,14 +115,21 @@ static void test_fallback(void)
         CHECK(k - n >= 60);
     }
 
-    /* A weak field, a missing one, and one that came at another time each start the clock again. */
+    /* A weak field, one that came at another time, and two missing ones each start the clock again. One missing field
+     * does not, unless the next one is out of step. */
     for (int kind = 0; kind < 3; kind++) {
         n = started(&b);
         if (kind == 0) beam_field(&b, n, 0, 1, field_end(n), field_end(n) + 2100);
         if (kind == 2) beam_field(&b, n, 1, 1, field_end(n) + 2100, field_end(n) + 4200);
         CHECK(step(&b, n + 1, vsync_at(n + 1), 1) == BEAM_WAIT);
-        CHECK(b.healthy <= 1);
+        CHECK(kind == 1 ? b.healthy == BEAM_HEALTHY : b.healthy <= 1);
     }
+    n = started(&b);
+    beam_field(&b, n + 1, 1, 1, field_end(n + 1) + 2100, field_end(n + 1) + 4200);
+    CHECK(!b.healthy);
+    n = started(&b);
+    complete(&b, n + 2);
+    CHECK(!b.healthy);
 }
 
 /* The receiver starts again and counts its fields from 1: a pause of its last run does not hold for the new one. */
@@ -197,8 +204,9 @@ static void test_replace(void)
 /* A sudden change of light: `poor` fields from number 100 on with few sync pulses on time, their ends as punctual as
  * ever. VIDEO0 as seen on the goggles: at a VSYNC it takes the newest surface that came 1.1 ms before, and gives every
  * older one back. Ultra's phase: a field ends 1.7 ms before a VSYNC, complete frames are pushed 1.15 ms after its end.
+ * missed: fields from number 100 on that the display thread, held up, never drew.
  * Returns the refreshes in 2 s that showed something older than Beam shows. *lost: fields never shown. */
-static int light_step(int poor, int replace, int *lost, int *pause)
+static int light_step(int missed, int poor, int replace, int *lost, int *pause)
 {
     beam_state b;
     memset(&b, 0, sizeof b);
@@ -207,6 +215,7 @@ static int light_step(int poor, int replace, int *lost, int *pause)
     int held = 0, late = 0;
     *lost = *pause = 0;
     for (uint32_t n = 1; n < 220; n++) {
+        if (n >= 100 && n < 100u + (uint32_t)missed) { ++*pause; late++; continue; }
         const uint64_t end = T0 + n * 16683ull, vs = end + 1700, now = end - 3100;
         const int locked = !(n > 100 && n <= 100u + (uint32_t)poor);          /* of the field before this one */
         const int good = !(n >= 100 && n < 100u + (uint32_t)poor);
@@ -237,14 +246,18 @@ static int light_step(int poor, int replace, int *lost, int *pause)
 static void test_light(void)
 {
     int lost, pause;
-    CHECK(light_step(0, 1, &lost, &pause) == 0 && !lost && !pause);
-    CHECK(light_step(1, 1, &lost, &pause) == 0 && !lost && !pause);            /* was 20 fields, 0.33 s */
-    const int three = light_step(3, 1, &lost, &pause);
+    CHECK(light_step(0, 0, 1, &lost, &pause) == 0 && !lost && !pause);
+    CHECK(light_step(0, 1, 1, &lost, &pause) == 0 && !lost && !pause);            /* was 20 fields, 0.33 s */
+    const int three = light_step(0, 3, 1, &lost, &pause);
     printf("light step, 3 poor fields: %d refreshes late, %d fields paused, %d not shown\n", three, pause, lost);
     CHECK(three <= 15 && lost == 1);
-    const int without = light_step(3, 0, &lost, &pause);                       /* no_beam_replace: waits for the queue */
+    const int without = light_step(0, 3, 0, &lost, &pause);                       /* no_beam_replace: waits for the queue */
     printf("  without replace: %d late, %d paused, %d not shown\n", without, pause, lost);
     CHECK(without == three + BEAM_SKIP_FIRST && lost == 1);
+
+    const int one = light_step(1, 0, 1, &lost, &pause);
+    printf("one field never drawn: %d refreshes late, %d fields paused\n", one, pause);
+    CHECK(one <= 4 && pause <= 4);                                             /* was 14 */
 
     /* Two poor fields in a row end Beam, and so does one before it has settled. */
     beam_state b;

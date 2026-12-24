@@ -56,8 +56,10 @@ static void beam_field(beam_state *b, uint32_t gen, int steady, int good, uint64
     const uint64_t step = end - b->end;
     const int forgiven = !good && !b->poor && b->healthy >= BEAM_HEALTHY;
     b->poor = !good;
-    if (!steady || !(good || forgiven) || !b->end || gen != b->gen + 1u || seen < end ||
-        step < BEAM_PERIOD_US - BEAM_JITTER_US || step > BEAM_PERIOD_US + BEAM_JITTER_US) b->healthy = 0;
+    /* The display thread was held up and never drew one field. The receiver went on in step: no reason to count again. */
+    const uint32_t n = b->healthy >= BEAM_HEALTHY && gen == b->gen + 2u ? 2u : 1u;
+    if (!steady || !(good || forgiven) || !b->end || gen != b->gen + n || seen < end ||
+        step < n * BEAM_PERIOD_US - BEAM_JITTER_US || step > n * BEAM_PERIOD_US + BEAM_JITTER_US) b->healthy = 0;
     else if (b->healthy < BEAM_HEALTHY) b->healthy++;
     b->gen = gen;
     b->end = end;

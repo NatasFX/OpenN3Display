@@ -134,6 +134,9 @@ surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the fi
   20 fields (0.33 s) one refresh late; with one forced every 300 fields, none in 9 events now. Two in a row still pause Ultra for 12
   fields: with a real torch 1 of 11 light changes did. The decoder now finds the sync at the new level: no poor field in 18 light
   changes, about half as bright as those 11.
+- `[LIVE]` **One field the display thread never drew**, because something held it up for about 30 ms, costs 3 fields one refresh late,
+  down from 13. Forced in one field of 300: 3 fields in 8 of 8 cases, no late field. It also happens by itself, now and then.
+  What holds the thread up is not known. Two fields in a row still cost about 15 `[MODEL]`.
 - `[LIVE]` **Two fields may end up to 2 ms more or less than one period apart**, since two antennas deliver in 1 ms steps. With
   1.4 ms Ultra fell back 23 times in about a minute, with 2 ms 2 times.
 - `[LIVE]` **Phase:** the VSYNC comes about 1.5 ms after the end of the field, 1 ms earlier than in the first version. In four locks each way
