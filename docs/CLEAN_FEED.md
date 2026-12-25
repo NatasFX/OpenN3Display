@@ -31,7 +31,7 @@ and there is a camera picture. OBS and other players stay connected and need no 
 | Picture | 640x480 (NTSC) or 640x576 (PAL), as received. A 16:9 camera's picture arrives squeezed into the same 640 columns: show it 16:9. |
 | Rate | The camera's own: 59.94 or 50 pictures a second |
 | Codec | H.264 High, about 8 Mbit/s, a key picture every 30 pictures |
-| Delay | The goggles' encoder takes about 2 ms for a picture of this size. The cable and the player decide the rest. |
+| Delay | From an LED in front of the camera to the decoded picture on the PC: 74 ms on average, 59 to 89 (30 flashes, NTSC, Standard, N3, 2026-12-25). The player and the monitor come on top. |
 
 The goggles do not scale the picture. Scaling to 1080p there cost so much processor time next to the
 live picture that only 24 of 60 pictures a second got through; a PC does it for free.
@@ -108,10 +108,10 @@ While Clean Feed is on:
 - **Expect no recording on the goggles,** neither MP4 nor AVI (see above). Record on the PC instead.
 - **Fewer pictures may reach the PC than the goggles show.** With Low Latency off, 48 to 60 of 60 pictures
   a second were sent on the bench (N3, 2026-12-22 and 23). The goggles' own screen stayed at 60.
-- **It costs the goggles a little time.** The picture reached the goggles' screen 0.1 to 0.3 ms later in one
-  session and about 2.4 ms later in another. Turn it off when you need the shortest delay.
-- **The PC picture is later than the goggles' picture.** How much has not been measured from camera to
-  screen, and an OBS Media Source adds 0.1 to 1 s. Do not fly by the PC screen.
+- **It costs the goggles a little time.** The picture left for the goggles' screen about 0.4 ms later with Low Latency
+  off, and less than 0.1 ms later in Standard and Ultra (N3, Dual, 2026-12-25).
+- **The PC picture is later than the goggles' picture:** about 34 ms in the app's preview (240 fps film), and an OBS
+  Media Source adds 0.1 to 1 s. Do not fly by the PC screen.
 - **It is the received picture:** 640 columns, no sound, no menu or HUD. Noise and lost sync show as they are.
 - **The app has to be running,** because it brings the picture over USB. It can be minimised. Closing it ends the
   feed and completes a recording.
