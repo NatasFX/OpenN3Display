@@ -1956,7 +1956,7 @@ static void dc_field(const cvbs_t *d, int idx, void *ctx)
 {
     (void)ctx;
     int rows, par;
-    const uint8_t *y = cvbs_field(d, &rows, &par);
+    const uint8_t *y = (const uint8_t *)cvbs_field(d, &rows, &par);
     if (idx < 10) return;
     long sum = 0;
     for (int r = 2; r < rows - 2; r++) for (int x = 16; x < 616; x++) sum += y[r * YR + x];
