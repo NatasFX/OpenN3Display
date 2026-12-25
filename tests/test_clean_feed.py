@@ -460,6 +460,15 @@ def test_the_feed_waits_for_analog_and_for_the_cable(window) -> None:
         window.calls.clear()
 
 
+def test_a_pulled_cable_is_no_fault(window) -> None:
+    """The page may still count the goggles as connected while ADB is already gone."""
+    window._feed_relay.linked = False
+    window.answers = [(False, analog.FEED_NO_ADB)] * 5
+    for _ in range(5):
+        window.look(analog_retry())
+    assert window.m.feed and not window._feed_relay.stopped and not window.m.notices
+
+
 def test_no_camera_is_asked_again_and_a_real_fault_is_not_for_ever(window) -> None:
     relay = window._feed_relay
     relay.linked = False

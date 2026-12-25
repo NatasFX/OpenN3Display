@@ -146,8 +146,9 @@ FEED_PROBLEMS = {
     "ended:picture changed": "The camera changed between NTSC and PAL.",
 }
 FEED_SILENT = "The goggles didn't answer."
+FEED_NO_ADB = "ADB not connected"  # the cable is out, or was just put back
 # Reasons not to start that go away by themselves: the app tries again.
-FEED_WAITS = (FEED_SILENT, *(FEED_PROBLEMS[k] for k in (
+FEED_WAITS = (FEED_SILENT, FEED_NO_ADB, *(FEED_PROBLEMS[k] for k in (
     "error:no session", "error:no picture", "ended:no picture", "ended:picture changed")))
 
 # Device-owned /vendor rw window (runs as su). It takes a mkdir lock tagged with
@@ -1315,7 +1316,7 @@ class AnalogController:
         640 wide, and the player needs to know its shape.
         """
         if not self._has_adb():
-            return False, "ADB not connected"
+            return False, FEED_NO_ADB
         r = self.dev.shell(
             "cd /data/local/tmp/odji || exit 1; "
             f"{ANALOG_LIVE_CHECK} || {{ echo NO_SESSION; exit 0; }}; "
