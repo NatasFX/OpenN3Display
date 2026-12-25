@@ -25,9 +25,9 @@ static inline int channel_fir(const int16_t *x, int stride)
 /* One bad phase sample changes the two neighbouring increments in
  * opposite directions. Preserve their sum by splitting it equally.
  * Require quiet flanks and consistent net phase to protect real edges. */
-static inline int repair_phase_burst(int8_t *x, int n, int span, int *b0, int *b1)
+static inline int repair_phase_burst(int8_t *x, int n, int span, int *b0, int *b1, int *stray)
 {
-    int repaired = 0, run0 = 0, last = -BEAT_GAP, hits = 0;
+    int repaired = 0, run0 = 0, last = -BEAT_GAP, hits = 0, all = 0, in = 0;
     *b0 = *b1 = 0;
     for (int i = 1; i + 2 < n; ++i) {
 #if defined(__aarch64__)
@@ -45,7 +45,8 @@ static inline int repair_phase_burst(int8_t *x, int n, int span, int *b0, int *b
              * +-127 comes out with the other sign, so the mean is lost too: the longest such stretch is reported. */
             if (i - last >= BEAT_GAP) { run0 = i; hits = 0; }
             last = i;
-            if (++hits >= BEAT_HITS && i - run0 >= *b1 - *b0) { *b0 = run0; *b1 = i + 1; }
+            ++all;
+            if (++hits >= BEAT_HITS && i - run0 >= *b1 - *b0) { *b0 = run0; *b1 = i + 1; in = hits; }
             continue;
         }
         x[i] = (int8_t)(sum / 2);
@@ -53,11 +54,12 @@ static inline int repair_phase_burst(int8_t *x, int n, int span, int *b0, int *b
         ++repaired;
         ++i;
     }
+    *stray = repaired + all - in;   /* jumps outside the stretch: noise has them all over the line */
     return repaired;
 }
 static inline int repair_phase(int8_t *x, int n, int span)
 {
-    int s, e;
-    return repair_phase_burst(x, n, span, &s, &e);
+    int s, e, r;
+    return repair_phase_burst(x, n, span, &s, &e, &r);
 }
 #endif

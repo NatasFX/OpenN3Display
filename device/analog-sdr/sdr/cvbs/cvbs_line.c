@@ -269,7 +269,7 @@ void cvbs_line_load(cvbs_t *d, const cvbs_view_t *v, int64_t lam, cvbs_scr_t *sc
     for (int i = 0; i < n1; ++i) sc->fm[i] = b1[i];
     for (int i = n1; i < nin; ++i) sc->fm[i] = b2[i - n1];
     int s0, s1;
-    a->nclk = repair_phase_burst(sc->fm, nin, (int)span, &s0, &s1);
+    a->nclk = repair_phase_burst(sc->fm, nin, (int)span, &s0, &s1, &a->stray);
     a->beat0 = a->beat1 = 0;
     if (s1 - s0 > 0 && s1 - s0 <= BEAT_MAX) {
         const int j0 = (int)((s0 - 8 + (double)i0 - pos0) / pp), j1 = (int)((s1 + 8 + (double)i0 - pos0) / pp) + 1;

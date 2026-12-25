@@ -1275,7 +1275,9 @@ streak filter does. A longer one counts as weak signal and stays.
 
 - `[LIVE]` Strong ones, per minute, one session with all versions: Ultra 766 to 32, Standard 838 to 88.
 - `[MODEL]` Jump of 0.9 and 1.2 of the carrier, NTSC and PAL: 40 to 56 pieces a field before, 4 or fewer now (`test_dc_lines`).
-- Not tested on the goggles: PAL, a weak signal.
+- In noise, clicks look like such stretches. Above two stray jumps a line (running mean) the repair rests. A DC jump alone leaves up to 1.6,
+  noise 2.3 and more at 12 dB, and the cap of 8 at 10 dB and below. `[MODEL]` Below that limit the numbers above stay the same.
+- Not tested on the goggles: PAL, and the limit for noise.
 
 ## 28. Two antennas in one format (2026-12-15)
 

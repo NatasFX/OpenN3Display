@@ -137,7 +137,7 @@ void cvbs_reset(cvbs_t *d)
     d->agree_n = 1.0f;               /* an interferer until shown otherwise: colour waits for both averages */
     d->ref_re = d->ref_im = d->ref_mag = 0.0f;
     d->color_on = d->burst_rej = 0;
-    d->nz = d->nz_f = 0.0f;
+    d->nz = d->nz_f = d->stray = 0.0f;
     d->cs_lam = INT64_MIN;
     d->need = 0;
     ae_reset(d);
@@ -825,6 +825,7 @@ static void render_tracked_strip(cvbs_t *d, const cvbs_view_t *v, int r0, int r1
     for (int r = r0; r < r1; r++) {
         int64_t lam = row_lam(d, r);
         const cvbs_aline_t *a = &d->al[lam & (NAL - 1)];
+        if (a->lam == lam && a->ok) d->stray += ((float)(a->stray < 8 ? a->stray : 8) - d->stray) * (1.0f / 32);
         if (a->lam == lam && a->ok) { d->clk_n += (uint32_t)a->nclk; d->clk_s += (uint32_t)a->nin; }
         if ((d->wa || d->cs) && a->lam == lam && a->ok && !d->lost[lam & (NAL - 1)]) {
             /* picture noise from the porch (no picture there, so no motion and no detail): an FM click is capped */

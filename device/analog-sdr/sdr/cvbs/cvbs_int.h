@@ -47,6 +47,7 @@ typedef struct {
     int     dead;                    /* not ok because it was received, but holds no signal */
     int     bbad;                    /* lone burst outlier (cvbs_line_chroma_ref): chroma muted, out of the comb */
     int   beat0, beat1;              /* pixels [beat0, beat1) broken by a DC jump of the receiver, none: equal */
+    int   stray;                     /* phase jumps outside [beat0, beat1) */
     int   nclk, nin;               /* FM clicks removed / input samples (noise telemetry) */
     float nzy;                     /* weak_adapt / chroma_smooth: mean |px - pedestal| on the porch after the burst */
 } cvbs_aline_t;
@@ -141,6 +142,7 @@ struct cvbs {
     uint8_t  gamma_lut[256];             /* HYBRID native rows: Y' = lut[Y] */
     /* weak-signal experiments (cfg.weak_adapt, cfg.chroma_smooth); untouched while both are 0 */
     int      wa, cs;                     /* sub-rules in use (WA_*, CS_*), 0 = off */
+    float    stray;                      /* phase jumps a line outside the broken stretches, running mean */
     float    nz, nz_f;                   /* picture noise, porch mean |deviation| in codes: running / fixed per field */
     int64_t  cs_lam;                     /* chroma_smooth: line held in cs_last, INT64_MIN = none */
     uint8_t  cs_last[CVBS_YUV_ROW];      /* ... that row before smoothing (the last row of the previous strip) */
@@ -211,6 +213,9 @@ int    cvbs_despike_line(const cvbs_t *d, int64_t lam, float blank, int color, c
                          const float *w, cvbs_scr_t *sc, float *out);
 void   cvbs_sharpen_chunk_f32(const float *y, float *Y, float thr, float k, float pmax);   /* test hook */
 
+/* More stray jumps a line than this are noise, and its clicks look like broken stretches: the repair rests. A DC jump alone
+ * leaves up to 1.6 (it can break a line in two places), noise 2.3 and more at 12 dB, 8 (the cap) at 10 dB and below. */
+#define BEAT_NOISE 2.0f
 #define BEAT_MAX 260                 /* samples: a longer broken stretch is a weak signal, not a DC jump */
 
 /* Despiker (cfg.despike), thresholds as fractions of the picture span (blank .. white). */
