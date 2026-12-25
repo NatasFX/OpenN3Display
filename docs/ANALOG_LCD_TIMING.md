@@ -289,7 +289,13 @@ the table says otherwise. "Poor" is a field that the renderer does not take for 
   the three changes of mode and a repair of the panel's link. Steady Ultra, 38 s: 1 field shown twice. Steady Standard, 29 s: 3 fields missing at one hiccup.
   **With the menu open in Standard** up to one field in six was skipped and the one before it shown twice, for about 10 s: drawing the menu takes several ms, more than Standard has to spare.
 - **Signal lost and back** `[LIVE]`: the receiver was tuned away from the transmitter by 6 to 30 MHz for 33 s, -20 to -73 dB, and back. Ultra ran as Standard from -65 dB on,
-  and all fields were early again about 10 s after the signal returned. This is no slowly fading signal: with the transmitter in the same house it never got weak enough for that.
+  and all fields were early again about 10 s after the signal returned.
+- **Weak signal** `[LIVE]`: the transmitter turned down over its Tramp wire, 200 mW, 25 mW and pit mode. 200 and 25 mW both read -20 dB. Pit mode read -44 to -68 dB with full sync and
+  snow in the picture, and Ultra ran as Standard from -65 dB on. It still held sync 2 and 3 MHz beside the channel, and lost it at 4 and 5 MHz. Back on the channel in pit mode the picture was
+  there within 3 s and Ultra some seconds later, but its fields left late (early 0 of 120) for about 10 s, until the LCD had its phase. The viewer saw snow and no black screen.
+  Four recordings at that level (386 fields) replay without a poor field with the decoders of #40, #57 and this branch.
+- **Antenna change on a weak signal** `[LIVE]`: any change of antenna restarts the decoder, so the holdover of [ANALOG_SYNC_HOLDOVER.md](ANALOG_SYNC_HOLDOVER.md) has nothing to go on with. Usually
+  the picture is back at once, but from Dual to one antenna at -72 dB it took about 5 s. Ultra from Auto and from Ant 2, by the menu, ran on Dual and gave the old antenna back in Standard.
 - A first run seemed to fail at ±50 ppm. That was the generator: every new setting of its clock's PLL kicked the signal. The rate now comes from lines a few samples
   shorter or longer.
 

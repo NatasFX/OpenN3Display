@@ -294,5 +294,5 @@ Merged on `dev` after v0.6.2 and tested on the PC only (ANALOG_RESEARCH §39.7).
    - [x] (Seen live 2026-12-23 and 24, F1, NTSC, Dual, untethered for the SD card recordings, renderer `23fdd51c`.) `LCDPHASE locked` and, with the mode Off again, `restored 60 Hz` in the renderer log. No `driver threads not found`, `no receiver threads found` or `priority unchanged`: these mean the longer gaps, and more blackouts, of ANALOG_LCD_TIMING "Blackouts at a timing change".
    - [ ] The low-battery beep: no `Battery buzzer start failed`.
    - [ ] A change to another channel with a camera on it: `recalibrating` some 9 s later, or none if its phase fits.
-   - [ ] Ultra on a signal too weak to measure a phase: Standard locks by counting (simulated display only so far).
+   - [x] (Seen live 2026-12-25, transmitter in pit mode, -66 to -72 dB.) Ultra on a signal too weak: Standard locks by counting (`counted phase` in the renderer log).
    - [ ] A PAL camera: Standard and Ultra at 50.0 fps, the LCD stays at 60 Hz and no `LCDPHASE locked`.
