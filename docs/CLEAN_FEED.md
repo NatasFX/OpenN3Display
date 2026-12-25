@@ -106,9 +106,6 @@ The goggles have one hardware H.264 encoder, and Clean Feed uses it.
 While Clean Feed is on:
 
 - **Expect no recording on the goggles,** neither MP4 nor AVI (see above). Record on the PC instead.
-- **Expect no recording on the goggles,** neither MP4 nor AVI (see above).
-- **Fewer pictures may reach the PC than the goggles show.** With Low Latency off, 48 to 57 of 60 pictures
-  a second were sent on the bench (N3, 2026-12-22). The goggles' own screen stayed at 60.
 - **Fewer pictures may reach the PC than the goggles show.** With Low Latency off, 48 to 60 of 60 pictures
   a second were sent on the bench (N3, 2026-12-22 and 23). The goggles' own screen stayed at 60.
 - **It costs the goggles a little time.** The picture reached the goggles' screen 0.1 to 0.3 ms later in one
@@ -116,18 +113,12 @@ While Clean Feed is on:
 - **The PC picture is later than the goggles' picture.** How much has not been measured from camera to
   screen, and an OBS Media Source adds 0.1 to 1 s. Do not fly by the PC screen.
 - **It is the received picture:** 640 columns, no sound, no menu or HUD. Noise and lost sync show as they are.
-- **The app has to stay open.** Closing it stops the feed.
-- **A change between NTSC and PAL ends it.** Start it again. A lost signal, a channel change, a channel
-  scan and the picture preset do not: the PC shows noise, or the last picture, until the camera is back.
 - **The app has to be running,** because it brings the picture over USB. It can be minimised. Closing it ends the
   feed and completes a recording.
 - **A change between NTSC and PAL interrupts it** for a few seconds, while the goggles restart their encoder. A lost
   signal, a channel change, a channel scan and the picture preset do not: the PC shows noise, or the last picture,
   until the camera is back.
 - **It needs a camera picture to start.** The size and rate come from the camera.
-- **PAL, camera changes and lost signals were tested on a PC only,** with generated signals (2026-12-22).
-- **The app has to stay open.** Closing it stops the feed and completes a recording.
-- **A change of video system or picture preset ends it.** Start it again.
 - **PAL, a change to another camera, and lost signals were tested on a PC only,** with generated signals (2026-12-22).
 
 ## Messages
@@ -139,9 +130,6 @@ While Clean Feed is on:
 | *The Analog files on the goggles are older than this app.* | Click **Update now** on the Analog page. |
 | *The goggles receive no camera picture.* | Check the channel and the transmitter, then start Clean Feed again. If it was on already, it goes on by itself. |
 | *Port 5573 on this PC is in use.* | Close the other program that uses the port (an older player window, for example). |
-| *Analog stopped sending pictures.* | The receiver published nothing for 10 seconds. Check Analog in the goggles and start Clean Feed again. |
-| *The camera changed between NTSC and PAL.* | Start Clean Feed again. |
-| *The video system or picture preset changed on the goggles.* | The camera changed between NTSC and PAL. Start Clean Feed again. |
 | *Clean Feed is waiting* | The text says for what: the cable, Analog or a camera picture. It goes on by itself. |
 | *The disk is almost full.* | The recording ended and is saved. Free some space, or move older clips away. |
 | *The disk was too slow at times, so pictures are missing.* | The disk stood still for about a minute. Close programs that use it heavily. |
@@ -154,8 +142,6 @@ While Clean Feed is on:
   for the PC: a reader that falls more than 512 KB behind loses pictures until the next key picture.
 - The app runs `adb forward` and relays the stream (`src/openn3display/cleanfeed.py`) to every player
   that connects to port 5573 on this PC. Nothing listens on the network.
-- The worker ends by itself after 30 seconds without a reader or 10 seconds without anything from the
-  receiver, so a pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`.
 - When the goggles' end stops, the app starts it again as soon as Analog runs, every 3 seconds at most. The relay
   keeps its players meanwhile and gives them the new stream from its first key picture, with its own headers.
 - The recording (`src/openn3display/feedrecord.py`) takes the pictures from the relay into a queue; a thread of
@@ -163,7 +149,7 @@ While Clean Feed is on:
   place on an even 59.94 or 50 a second grid that fits its arrival, and pictures that arrive together after a
   hold-up go back to the places before it. The file grows by fragments of half a second and gets an ordinary
   index at the end.
-- The worker ends by itself after 30 seconds without a reader or 10 seconds without a picture, so a
-  pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`:
+- The worker ends by itself after 30 seconds without a reader or 10 seconds without anything from the
+  receiver, so a pulled cable leaves nothing running. It reports in `/data/local/tmp/odji/feed.status`:
   `feed_taken` pictures copied from the receiver, `feed_missed` published but not taken, `feed_queue_full` of
   those because the encoder loop was behind.
