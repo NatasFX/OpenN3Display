@@ -294,8 +294,8 @@ the table says otherwise. "Poor" is a field that the renderer does not take for 
   snow in the picture, and Ultra ran as Standard from -65 dB on. It still held sync 2 and 3 MHz beside the channel, and lost it at 4 and 5 MHz. Back on the channel in pit mode the picture was
   there within 3 s and Ultra some seconds later, but its fields left late (early 0 of 120) for about 10 s, until the LCD had its phase. The viewer saw snow and no black screen.
   Four recordings at that level (386 fields) replay without a poor field with the decoders of #40, #57 and this branch.
-- **Antenna change on a weak signal** `[LIVE]`: any change of antenna restarts the decoder, so the holdover of [ANALOG_SYNC_HOLDOVER.md](ANALOG_SYNC_HOLDOVER.md) has nothing to go on with. Usually
-  the picture is back at once, but from Dual to one antenna at -72 dB it took about 5 s. Ultra from Auto and from Ant 2, by the menu, ran on Dual and gave the old antenna back in Standard.
+- **Antenna change on a weak signal** `[LIVE]`: any change of antenna restarted the decoder from nothing. Usually the picture was back at once, but from Dual to one antenna at -72 dB it
+  took about 5 s. Now the decoder keeps the rhythm of the camera, see [ANALOG_SYNC_HOLDOVER.md](ANALOG_SYNC_HOLDOVER.md). Ultra from Auto and from Ant 2, by the menu, ran on Dual and gave the old antenna back in Standard.
 - A first run seemed to fail at ±50 ppm. That was the generator: every new setting of its clock's PLL kicked the signal. The rate now comes from lines a few samples
   shorter or longer.
 

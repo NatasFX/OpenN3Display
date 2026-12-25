@@ -422,6 +422,98 @@ static void acq_smooth(int8_t *restrict a, int n)
     a[n - 1] = mean5(m[n - 3] + m[n - 2] + 3 * m[n - 1]);
 }
 
+/* After an antenna change the camera is the same: its line period, levels and field cadence still hold, and only the
+ * place in the new stream is unknown. Looking for a known rhythm needs no single line to be readable: count per place
+ * in the line how often the signal is below the sync level, over a whole field. The same count over the half lines
+ * then finds the broad pulses. Returns 1 with a grid, 0 without, -1 while the field is not complete. */
+#define CARRY_CLEAR 2.0f                /* the pulse stands out at least this much more than anything else */
+int cvbs_carry_on(cvbs_t *d, const cvbs_view_t *v)
+{
+    enum { BINS = 1100, HALVES = 700 };
+    static uint16_t low[BINS];
+    static float half[HALVES];
+    const cvbs_std_t *S = d->std;
+    const double L = d->carry, spu = d->spu;
+    const int bins = (int)L, lines = S->field_lines + 12, bn = S->broad_n;
+    const uint64_t n = (uint64_t)((lines + 1) * L) + 2;
+    if (bins > BINS || n > ACQ_MAX || 2 * lines > HALVES) return 0;
+    if (v->wr - v->floor < n) { d->need = v->floor + n; return -1; }
+    const uint64_t s = v->wr - n;
+    const float level = d->tip + 0.5f * d->sync_h;
+    int8_t *a = d->acq;
+    for (uint64_t i = 0; i < n; i++) a[i] = cvbs_vget(d, v, s + i) < level;
+
+    for (int i = 0; i < bins; i++) low[i] = 0;
+    for (int l = 0; l < lines; l++) {
+        const int8_t *p = a + (int)(l * L + 0.5);
+        for (int i = 0; i < bins; i++) low[i] += (uint16_t)p[i];
+    }
+    const int w = (int)(4.7 * spu), apart = (int)(8.0 * spu);
+    int sum = 0, best = -1, at = 0, second = -1;
+    int64_t all = 0;
+    for (int i = 0; i < bins; i++) { all += low[i]; if (i < w) sum += low[i]; }
+    for (int pass = 0; pass < 2; pass++) {                /* the sum is back at its start after a turn */
+        for (int i = 0; i < bins; i++) {
+            int far = i > at ? i - at : at - i;
+            if (far > bins / 2) far = bins - far;
+            if (!pass && sum > best) { best = sum; at = i; }
+            if (pass && far > apart && sum > second) second = sum;
+            sum += low[(i + w) % bins] - low[i];
+        }
+    }
+    const float floor_h = (float)(all - best) / (float)(bins - w) * (float)w;
+    if ((float)best - floor_h < 0.08f * (float)(w * lines) ||
+        (float)best - floor_h < CARRY_CLEAR * ((float)second - floor_h)) return 0;
+    /* the falling edge: half way up, on a mean of 9 */
+    const float mid = 9.0f * 0.5f * ((float)best + floor_h) / (float)w;
+    double edge = at;
+    for (int i = -(int)(1.5 * spu); i < (int)(1.5 * spu); i++) {
+        int m0 = 0, m1 = 0;
+        for (int k = -4; k <= 4; k++) { m0 += low[(at + i + k + bins) % bins]; m1 += low[(at + i + 1 + k + bins) % bins]; }
+        if ((float)m0 < mid && (float)m1 >= mid) { edge = at + i + (mid - (float)m0) / (float)(m1 - m0); break; }
+    }
+    if (edge < 0.0) edge += L;
+
+    const int hn = 2 * lines - 2;
+    for (int j = 0; j < hn; j++) {
+        const int b = (int)(edge + (j + 0.1) * 0.5 * L), e = (int)(edge + (j + 0.9) * 0.5 * L);
+        int c = 0;
+        for (int i = b; i < e; i++) c += a[i];
+        half[j] = (float)c / (float)(e - b);
+    }
+    float mean = 0.0f, top = -1.0f, next = -1.0f;
+    int jv = 0;
+    for (int j = 0; j < hn; j++) mean += half[j];
+    mean *= (float)bn / (float)hn;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int j = 0; j + bn <= hn; j++) {
+            float x = 0.0f;
+            for (int k = 0; k < bn; k++) x += half[j + k];
+            const int far = j > jv ? j - jv : jv - j;
+            if (!pass && x > top) { top = x; jv = j; }
+            if (pass && far > bn && far < 2 * S->field_lines - 4 && x > next) next = x;
+        }
+    }
+    if (jv == 0 || jv + bn >= hn || top - mean < 0.12f * (float)bn || top - mean < CARRY_CLEAR * (next - mean)) return 0;
+
+    const int par = jv & 1;
+    d->gl = 0;
+    d->ga = (double)s + edge;
+    d->gb = L;
+    d->lam0 = (jv + par) / 2 - S->vs_line;
+    d->par = par;
+    d->eh_n = d->eh_w = 0;
+    d->last_h = d->lam_meas = lines - 1;
+    d->trusted_fit_line = -1000;
+    d->cut_run = 0;
+    d->carry = 0.0;
+    d->vs_done = 1;
+    d->vs_prev_ok = 0;
+    d->have_grid = d->locked = 1;
+    d->st.reacq++;
+    return 1;
+}
+
 /* Lock onto the newest ~1.3 fields: levels, standard, line grid of the newest contiguous stretch, newest V-sync.
  * On success the field after that V-sync is the next to build and 1 is returned. */
 int cvbs_acquire(cvbs_t *d, const cvbs_view_t *v, int probe)

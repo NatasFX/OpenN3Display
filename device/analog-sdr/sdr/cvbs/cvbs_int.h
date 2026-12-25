@@ -166,6 +166,7 @@ struct cvbs {
     int previous_h_edges;
     int64_t trusted_fit_line;
     uint32_t clock_anchor_count, blanking_corrections;
+    double carry;                    /* line period of the camera before cvbs_restart, until there is a grid again; 0: none */
     int stable_clock_used, blanking_votes, blanking_strong_votes;
     int32_t blanking_phase_ns, blanking_delta_ns;
     cvbs_stats_t st;
@@ -195,6 +196,7 @@ int    cvbs_vsync_at_level(cvbs_t *d, const cvbs_view_t *v, int64_t lam0,
 int    cvbs_vsync(cvbs_t *d, const cvbs_view_t *v, int64_t lam0, int jlo, int jhi, int jexp, int coast, int64_t *lam0_new, int *par);
 enum { CVBS_ACQUIRE_FAILED, CVBS_ACQUIRE_PENDING, CVBS_ACQUIRE_LOCKED };
 int    cvbs_acquire(cvbs_t *d, const cvbs_view_t *v, int probe);
+int    cvbs_carry_on(cvbs_t *d, const cvbs_view_t *v);
 void   cvbs_set_std(cvbs_t *d, const cvbs_std_t *s);
 
 /* cvbs_line.c */

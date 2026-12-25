@@ -114,7 +114,7 @@ void cvbs_reset(cvbs_t *d)
     d->reset_reason = CVBS_RESET_EXTERNAL;
     d->clock_fit.inliers = 0;
     d->clock_anchor_count = 0;
-    d->trusted_period = 0.0;
+    d->trusted_period = d->carry = 0.0;
     d->stable_clock_used = d->blanking_votes = d->blanking_strong_votes = 0;
     d->raw_blanking_votes = 0;
     d->blanking_pending = 0.0;
@@ -222,7 +222,14 @@ int cvbs_carrier_khz(const cvbs_t *d)
 void cvbs_restart(cvbs_t *d)
 {
     const float black = d->ae_black, gain = d->ae_gain;
+    const uint32_t anchors = d->clock_anchor_count;
+    const double trusted = d->trusted_period, carry = !d->have_grid ? d->carry : anchors >= 32 ? trusted : d->gb;
     cvbs_reset(d);
+    d->carry = carry;
+    if (carry != 0.0) {
+        d->clock_anchor_count = anchors;
+        d->trusted_period = trusted;
+    }
     d->ae_black = black;
     d->ae_gain = gain;
 }
@@ -854,7 +861,9 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
     if (d->adv_pending) { field_advance(d); d->adv_pending = 0; }
     if (!d->have_grid) {
         if (v->wr < d->need) return;
-        if (cvbs_acquire(d, v, 0) != CVBS_ACQUIRE_LOCKED) {
+        const int carried = d->carry != 0.0 ? cvbs_carry_on(d, v) : 0;
+        if (carried < 0) return;
+        if (!carried && cvbs_acquire(d, v, 0) != CVBS_ACQUIRE_LOCKED) {
             o->err = d->st.std ? CVBS_E_NOVSYNC : CVBS_E_NOSIG;
             d->need = v->wr + (uint64_t)(0.016 * d->cfg.fs);   /* no signal: a try costs ~4 ms on the A55 */
             return;

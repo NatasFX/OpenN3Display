@@ -1900,6 +1900,40 @@ static void test_grid_waits(void)
     }
 }
 
+/* Another antenna on a weak signal: the decoder starts over in the middle of the noise. It looks for the rhythm it knows, where a
+ * search from nothing finds no line. */
+#ifndef CARRY_DB
+#define CARRY_DB 3.0
+#endif
+static double carry_cnr(double t) { return t < 0.15 ? 24.0 : CARRY_DB; }
+static struct { double at, first, last, off; int fields, wrong; } g_ca;
+static void carry_field(const cvbs_t *d, int idx, void *ctx)
+{
+    const double per = (double)*(const int *)ctx * 0.5 * d->L_nom, now = cvbs_gt(d, d->lam0) - 0.5 * d->par * d->gb;
+    if (idx == 12) { g_ca.at = now; cvbs_restart((cvbs_t *)d); return; }
+    if (idx < 12) return;
+    const double n = (now - g_ca.at) / per, e = (n - floor(n + 0.5)) * per / d->spu;
+    if (!g_ca.fields++) g_ca.first = n;
+    g_ca.last = n;
+    if (fabs(e) > fabs(g_ca.off)) g_ca.off = e;
+    g_ca.wrong += fabs(e) > 1.0;
+}
+static void test_another_antenna(void)
+{
+    for (int pal = 0; pal < 2; pal++) {
+        gen_t g = { std_of(pal), 15.36e6, 24, 0.6, 0, 0 };
+        int half_lines = pal ? 625 : 525;
+        memset(&g_ca, 0, sizeof g_ca);
+        g_cnr_at = carry_cnr;
+        run(&g, (long)((pal ? 0.55 : 0.45) * g.fs), carry_field, &half_lines);
+        g_cnr_at = 0;
+        printf("%s another antenna at %.0f dB: back after %.0f fields, %d fields, %d out of place, at most %.2f us\n", pal ? "PAL" : "NTSC",
+               CARRY_DB, g_ca.first, g_ca.fields, g_ca.wrong, g_ca.off);
+        CHECK(g_ca.fields >= 8 && g_ca.first <= 3.5, "the lock is back after an antenna change on a weak signal");
+        CHECK(!g_ca.wrong, "the field is where it was");
+    }
+}
+
 /* The brightest light: the picture is white and the whole blanking interval is out of the filter, noise in its place. */
 static void test_blanking_gone(void)
 {
@@ -2108,6 +2142,7 @@ int main(int argc, char **argv)
     test_light_step();
     test_strong_light();
     test_grid_waits();
+    test_another_antenna();
     test_blanking_gone();
     test_dc_lines();
     test_carrier();
