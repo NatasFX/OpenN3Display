@@ -77,7 +77,7 @@ The rate alone is not enough: a first test at 59.939 Hz without a chosen phase h
 
 A separate process (`n3_lcd_watch`) owns the timing. It only starts from the known stock timing, checks what it wrote,
 and gives 60 Hz back when the mode ends, the signal is gone for 45 s, or the renderer ends or is killed. `[LIVE]` for a
-normal exit, a `SIGKILL` and forced PAL. Phase limits are 2 to 6 ms (Ultra 0 to 7.5 ms). Outside them for 6 s it
+normal exit, a `SIGKILL` and forced PAL. Phase limits are 2 to 6 ms (Ultra -0.5 to 7.5 ms). Outside them for 6 s it
 recalibrates, at most every 120 s, or about 9 s after a channel change or more than 3 s without a picture.
 
 ## Blackouts at a timing change
@@ -139,6 +139,11 @@ surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the fi
   still flat `[LIVE]`. The decoder now keeps such lines on the line grid, for 8 fields at most, and takes the level from the porch.
   In a recorded signal with such a step added: no poor field up to 2.5 sync heights, up to 11 before `[MODEL]`. With a
   strong torch in Ultra: no poor field and no pause in 6 light changes `[LIVE]`.
+- **The brightest light**, an LED right at the lens, moves the whole blanking interval out of the filter: noise in its place, between lines
+  that are white and flat `[LIVE]`. The decoder now takes that gap, where the grid expects it, for the sync, and looks for shifted
+  levels also after it lost more than 64 lines. In five recordings of 1.6 s: 18 poor fields instead of 96 `[OFFLINE]`. On the goggles, 28 light changes a run,
+  before and after in turn: 108 and 105 fields lost before, 4 and 2 now. Ultra sent 20 to 22 % of the fields around a change early before,
+  97 to 100 % now `[LIVE]`.
 - `[LIVE]` **One field the display thread never drew**, because something held it up for about 30 ms, costs 3 fields one refresh late,
   down from 13. Forced in one field of 300: 3 fields in 8 of 8 cases, no late field. It also happens by itself, now and then.
   What holds the thread up is not known. Two fields in a row still cost about 15 `[MODEL]`.
@@ -148,7 +153,7 @@ surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the fi
   A field that is really late keeps its arrival time. No change in latency.
 - `[LIVE]` **Two fields may end up to 2 ms more or less than one period apart**, since two antennas deliver in 1 ms steps. With
   1.4 ms Ultra fell back 23 times in about a minute, with 2 ms 2 times.
-- `[LIVE]` **Phase:** the VSYNC comes about 1.5 ms after the end of the field, 1 ms earlier than in the first version. In four locks each way
+- `[LIVE]` **Phase:** the VSYNC comes about 1 ms after the end of the field, 1.5 ms earlier than in the first version. With 1 ms, in four locks each way
   a field ended 1.78 ms before its VSYNC instead of 2.80 (Standard: 5.15 instead of 5.58, from the last strip's rows).
   16 minutes had no late field and no VSYNC gap. After three fields without enough time, later locks use the first phase.
 - **The price:** a complete frame in this phase misses the VSYNC and waits for the next, 17 to 19 ms after the end of the field.
@@ -188,7 +193,38 @@ becomes latency. In Ultra the phase counts from the end of the field, so there i
 | Ultra | 10 13 11 11 12 13 12 12 | 49 ms |
 
 The difference, 4.5 ms, has an error of about 5 ms. **Off was not counted in this session**, so these figures give no gain over
-Off.
+Off. **Counts like these are not comparable** unless they cover whole turns of the cycle below.
+
+`[LIVE]` An LED in front of the camera, lit by a microcontroller 40 times in each mode, with the clocks matched over USB (a fixed error of
+up to about 1 ms), from the LED to the first lit row being sent to the LCD. The panel's own response is not in it:
+
+| Mode | Mean | Least | Most |
+| --- | ---: | ---: | ---: |
+| Standard | 49.0 ms | 40.2 | 57.0 |
+| Ultra | 44.5 ms | 36.4 | 53.8 |
+
+The spread is a saw-tooth, not chance: the latency grows by 16.7 ms and falls back every 16.7 s, and around that line it varies by 0.4
+to 0.6 ms. That is the beat of 60.00 and 59.94 Hz. The row in which the light begins fits a sensor at 60.000 Hz behind a
+video output at 59.94 Hz, so this camera adds 0 to 16.7 ms by itself `[ASSUMPTION]`: no other camera was measured. The goggles cannot
+remove it.
+
+`[LIVE]` From the end of a field to its VSYNC, one lock of about 40 s for each, two antennas:
+
+| Setting | Median | Fields not shown on time, weak LED |
+| --- | ---: | --- |
+| Ultra, 1 ms earlier (before) | 1.5 ms | 0 of 1260 |
+| **Ultra, 1.5 ms earlier (now)** | 1.0 ms | 0 of 1260 |
+| Ultra, 2.5 ms earlier | 0.0 ms | 0 of 1200 |
+| Ultra, 3 ms earlier | -0.4 ms | 0 of 1200 |
+| Standard | 5.1 ms | 0 of 1200 |
+| Standard, 1.2 ms earlier | 3.8 ms | 0 of 1200 |
+| Standard, 1.6 ms earlier | 3.4 ms | 5 of 1200 |
+| Standard, 2 ms earlier | 3.0 ms | 47 of 1200 |
+
+The camera and the LCD drift apart by 0.4 ms a minute, so a lock has to leave room: Standard already ends where fields begin to miss, and
+Ultra at 1.5 ms ends about where 3 ms was measured. No other pair of line and frame lengths near this one comes closer
+to the camera's rate `[MODEL]`. Off waits 13 to 16 ms on average; `exp_race` took 1 to 2 ms off that but hid and repeated two to three
+times as many fields, `exp_prestage_par` and `exp_disp_latest` were not faster.
 
 ## Not tested, or open
 
@@ -204,7 +240,7 @@ Files in `/data/local/tmp/odji/`. None is needed in normal use.
 
 | Switch | Effect | Read |
 | --- | --- | --- |
-| `exp_beam_early` | Ultra's phase earlier by the µs written in it (0 to 3000; 0: the first phase). Without the file 1000 | before a lock |
+| `exp_beam_early` | Ultra's phase earlier by the µs written in it (0 to 3000; 0: the first phase). Without the file 1500 | before a lock |
 | `no_beam_replace` | a busy queue ends the early rows, as before | with every report |
 | `no_ultra_hold` | Ultra stays Ultra on a weak signal | at start |
 | `no_tail_overlap`, or `set-tail-overlap 0` in `analog.cmd` | the last strip goes to the renderer whole | at start / at once |

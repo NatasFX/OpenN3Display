@@ -37,11 +37,11 @@ _Static_assert(sizeof(n3_lcd_req) == 0x420, "N3 display timing ioctl size");
 #define N3_LCD_BEAM_MIN 1000.0
 #define N3_LCD_BEAM_MAX 7500.0
 #define N3_LCD_BEAM_TARGET 2500.0
-/* Target and range this much earlier: 1 ms, or for the bench the us written in this file (0: as above). A push needs 1.25 ms
+/* Target and range this much earlier: 1.5 ms, or for the bench the us written in this file (0: as above). A push needs 1.25 ms
  * before the VSYNC, so the VSYNC may come with the end of the field but not much before it. Read before a lock, so it never
  * causes a timing change. After N3_LCD_TROUBLES fields without enough time in one lock, later locks use the usual phase. */
 #define N3_LCD_EARLY_PATH "/data/local/tmp/odji/exp_beam_early"
-#define N3_LCD_BEAM_EARLIER 1000.0
+#define N3_LCD_BEAM_EARLIER 1500.0
 #define N3_LCD_BEAM_EARLIER_MAX 3000.0
 #define N3_LCD_TROUBLES 3u
 /* What the change to 59.94 Hz takes off the phase: the driver's by its pause, n3_lcd_regs.h by ending the frame early. */
