@@ -280,11 +280,12 @@ static const char *k_ant_names[ANT_MODES] = { "AUTO", "ANT2", "ANT3", "DUAL", "Q
 static const char *k_ant_cmds[ANT_MODES] = { "set-antenna auto\n", "set-antenna ant2\n", "set-antenna ant3\n",
                                              "set-antenna dual\n", "set-antenna quad\n" };
 static int dvr_mode;
+typedef struct { int low_latency; } n3_menu;
 typedef struct {
     int band_idx, ch_idx, std_mode, fast_bw, preset, auto_level, ant_mode, vsign_pos, aspect_16_9, show_osd;
     int saturation, brightness, contrast, gamma, sharpness, despike, mono_comb;
     int chroma_smooth, weak_adapt, rf_bw;
-    struct { int low_latency; } menu;
+    n3_menu menu;
     const char *cmd_path;
 } input_ctl_t;
 static char sent[4096];
@@ -434,6 +435,14 @@ int main(void)
         load_and_apply_analog_conf(&back, 0, 0);
         CHECK(back.menu.low_latency == mode && strstr(sent, mode ? "set-low-latency 1\n" : "set-low-latency 0\n"));
     }
+    /* Ultra runs on Dual, and the antenna that was chosen stays for the other modes. */
+    ic = fresh();
+    ic.menu.low_latency = LOW_LATENCY_ULTRA;
+    save_analog_conf(&ic);
+    back = fresh();
+    back.ant_mode = 1;
+    load_and_apply_analog_conf(&back, 0, 0);
+    CHECK(back.ant_mode == 1 && strstr(sent, "set-antenna dual\n") && !strstr(sent, "set-antenna ant2\n"));
     ic = fresh();
     put("conf_v=3\nlow_latency=9\n");
     load_and_apply_analog_conf(&ic, 0, 0);
@@ -487,7 +496,7 @@ def conf_harness(tmp_path_factory: pytest.TempPathFactory) -> Path:
                                 for n in ("MENU_DESPIKE_DEFAULT", "MENU_MONO_COMB_DEFAULT", "MENU_CHROMA_SMOOTH_DEFAULT",
                                           "MENU_WEAK_ADAPT_DEFAULT", "MENU_RF_BW_DEFAULT"))
     defines += "\n" + re.search(r"^enum \{ LOW_LATENCY_OFF.*$", MENU, re.M)[0]
-    functions = "\n\n".join(_function(DISP, n) for n in (
+    functions = _function(MENU, "menu_antenna") + "\n\n" + "\n\n".join(_function(DISP, n) for n in (
         "picture_adj_load", "picture_adj_step", "picture_adj_text", "send_picture_tuning", "save_analog_conf",
         "load_and_apply_analog_conf"))
     work = tmp_path_factory.mktemp("conf")

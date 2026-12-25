@@ -218,8 +218,8 @@ static double g_detune;                  /* raw steps of 60 kHz that the transmi
 static double g_step, g_step_at, g_step_tau;
 /* The end of the receiver's filter: a level below g_cut comes out a little above it, as measured on the goggles */
 static double g_cut;
-/* The radio's DC offset jumps on its 1 ms clock: for 50 samples the carrier is off centre by g_dc of its own size */
-static double g_dc;
+/* The radio's DC offset jumps on its 1 ms clock: for 50 samples the carrier is off centre by g_dc_jump of its own size */
+static double g_dc_jump;
 static double g_gap;                     /* lines missing from the stream after 0.15 s, without a mark */
 /* one-line timing glitch (the Sparrow2 RFIC DC update landing on a line's H sync and burst): every g_glitch_every
  * lines, line n with n % g_glitch_every == 7 arrives g_glitch_dt seconds late, sync, burst and picture alike. 0 = off. */
@@ -283,7 +283,7 @@ static run_t run(const gen_t *g, long n, void (*cb)(const cvbs_t *, int, void *)
     const double blank = -29.0 + g_detune, sync = 22.0, gain = sync * g->S->span_ratio;
     double sig_n = g->cnr_db != 0 ? pow(10.0, -g->cnr_db / 20.0) / sqrt(2.0) : 0.0, phase = 0, pi_ = 1, pq_ = 0;
     unsigned seed = g_seed;
-    const int cached = g_sig_key.ok && !g_cnr_at && g_dc == 0.0 && g_sig_key.S == g->S && g_sig_key.fs == g->fs &&
+    const int cached = g_sig_key.ok && !g_cnr_at && g_dc_jump == 0.0 && g_sig_key.S == g->S && g_sig_key.fs == g->fs &&
                        g_sig_key.cnr == g->cnr_db && g_sig_key.att == g->chroma_att && g_sig_key.picture == g->picture &&
                        g_sig_key.n == n && g_sig_key.seed == g_seed && g_sig_key.bars == bars && g_sig_key.tilt == g_tilt &&
                        g_sig_key.detune == g_detune && g_sig_key.gap == g_gap && g_sig_key.cpm_on == g_cpm.on &&
@@ -305,7 +305,7 @@ static run_t run(const gen_t *g, long n, void (*cb)(const cvbs_t *, int, void *)
             seed = seed * 1103515245u + 12345u; double r2 = ((seed >> 8) & 0xffffff) / 16777216.0;
             gn1 = sqrt(-2 * log(r1)) * cos(2 * M_PI * r2); gn2 = sqrt(-2 * log(r1)) * sin(2 * M_PI * r2);
             double i = cos(phase) + sig_n * gn1, q = sin(phase) + sig_n * gn2;
-            if (g_dc > 0 && k > 1500000 && k % 15360 < 50) { const double an = (double)(k / 15360) * 2.4; i += g_dc * cos(an); q += g_dc * sin(an); }
+            if (g_dc_jump > 0 && k > 1500000 && k % 15360 < 50) { const double an = (double)(k / 15360) * 2.4; i += g_dc_jump * cos(an); q += g_dc_jump * sin(an); }
             if (g_cpm.on) code = cpm_step(i, q);
             else code = atan2(q * pi_ - i * pq_, i * pi_ + q * pq_) * 127.0 / M_PI;
             pi_ = i; pq_ = q;
@@ -314,7 +314,7 @@ static run_t run(const gen_t *g, long n, void (*cb)(const cvbs_t *, int, void *)
         long c = lround(code);
         sig[k] = (int8_t)(c < -127 ? -127 : (c > 127 ? 127 : c));
     }
-    if (!g_cnr_at && g_step == 0.0 && g_dc == 0.0) {
+    if (!g_cnr_at && g_step == 0.0 && g_dc_jump == 0.0) {
         g_sig_key.S = g->S; g_sig_key.fs = g->fs; g_sig_key.cnr = g->cnr_db; g_sig_key.att = g->chroma_att;
         g_sig_key.picture = g->picture; g_sig_key.n = n; g_sig_key.seed = g_seed; g_sig_key.bars = bars;
         g_sig_key.tilt = g_tilt; g_sig_key.detune = g_detune; g_sig_key.gap = g_gap; g_sig_key.ok = 1;
@@ -1980,9 +1980,9 @@ static void test_dc_lines(void)
             tune_base(CVBS_PRESET_HYBRID, CVBS_DEINT_BOB, CVBS_MODE_COLOR);
             g_tune.ext_magic = CVBS_CFG_EXT_MAGIC; g_tune.mono_comb = 1; g_tune.n_strips = CVBS_STRIPS_MAX;
             memset(&g_dl, 0, sizeof g_dl);
-            g_dc = C[i].dc;
+            g_dc_jump = C[i].dc;
             run(&g, (long)(0.4 * g.fs), dc_field, 0);
-            g_dc = 0; g_tune_on = 0;
+            g_dc_jump = 0; g_tune_on = 0;
             const double got = g_dl.n ? (double)g_dl.pieces / g_dl.n : 1e9;
             printf("%s DC jump %.1f, grey %3d%%: %d fields, %.1f pieces of line a field\n", pal ? "PAL" : "NTSC", C[i].dc, C[i].grey, g_dl.n, got);
             CHECK(g_dl.n >= 6 && got <= C[i].most, "short lines left in the picture");
