@@ -63,6 +63,7 @@ typedef struct {
     int beam;        /* the phase wanted: 1 for Beam */
     uint32_t trouble; /* beam_state.trouble */
     uint32_t lag;    /* from the end of a field to the push of its complete frame, smoothed */
+    int move;        /* us by which the renderer wants the VSYNC later (above 0) or earlier; taken by the watcher */
     int retuned;     /* another channel, or a longer time without a picture, since the last lock */
 } n3_lcd_shared;
 
@@ -330,6 +331,27 @@ static int n3_lcd_lock(int fd, const n3_lcd_req *stock, const n3_lcd_req *tuned,
     return n3_lcd_apply(fd, tuned);
 }
 
+/* Moves the VSYNC by us, later above 0, without a pause: some frames with a line more, or with one less. A frame begins when the
+ * output is turned on, just after the end of a picture. So each of the two changes also skips the 42 empty lines before the VSYNC.
+ * 0: a change went wrong. */
+#define N3_LCD_LINE_US 14.444
+#define N3_LCD_SKIP_US 610
+static int n3_lcd_step(pid_t owner, const n3_lcd_req *tuned, int us)
+{
+    const int run = us + 2 * N3_LCD_SKIP_US;
+    const uint64_t frames = (uint64_t)(abs(run) / N3_LCD_LINE_US + 0.5);
+    n3_lcd_find_driver();
+    n3_lcd_driver_priority(1);
+    int done = n3_regs_set(n3_regs_known(2145, run > 0 ? 1156 : 1154));
+    n3_lcd_driver_priority(0);
+    const uint64_t end = now_us() + frames * (uint64_t)N3_LCD_NTSC_US;
+    while (done && n3_lcd_live(owner) && now_us() + 60000u < end) usleep(20000); /* n3_regs_set looks at the link for 60 ms */
+    n3_lcd_driver_priority(1);
+    done = n3_regs_set(n3_lcd_known(tuned)) && done;
+    n3_lcd_driver_priority(0);
+    return done;
+}
+
 static void n3_lcd_control(pid_t owner)
 {
     signal(SIGTERM, SIG_IGN);
@@ -343,7 +365,7 @@ static void n3_lcd_control(pid_t owner)
 
     n3_lcd_req stock, tuned;
     n3_lcd_timings(&stock, &tuned);
-    if (n3_lcd_matches(fd, &tuned)) /* a session that was killed left it behind */
+    if (n3_lcd_matches(fd, &tuned) || n3_regs_now() >= N3_REGS_MOVING) /* a session that was killed left it behind */
         fprintf(stderr, "LCDPHASE %s left by an earlier session\n", n3_lcd_apply(fd, &stock) ? "restored 60 Hz" : "restore failed");
 
     int owned = 0, hits = 0, beam = 0, lost = 0, restarts = 0;
@@ -395,6 +417,18 @@ static void n3_lcd_control(pid_t owner)
             next = at + 1000000u;
         }
         const int signal_state = n3_lcd_signal(good, at, owned);
+        const int move = __atomic_exchange_n(&n3_lcd->move, 0, __ATOMIC_ACQ_REL);
+        if (move && owned && beam && signal_state == 2 && n3_regs_lcdc && !n3_lcd_by_driver) {
+            const int done = n3_lcd_step(owner, &tuned, move);
+            fprintf(stderr, "LCDPHASE moved by %d us%s\n", move, done ? "" : ": failed");
+            if (!done) {
+                if (!n3_lcd_apply(fd, &stock)) break;
+                n3_lcd_own(owned = hits = 0);
+            }
+            next = now_us() + 1000000u;
+            drift_since = 0;
+            continue;
+        }
         if (!__atomic_load_n(&n3_lcd->retuned, __ATOMIC_ACQUIRE)) moved_at = 0;
         else if (!moved_at) moved_at = at;
         if (signal_state < 2) {
@@ -512,6 +546,12 @@ static void n3_lcd_enable(int good)
 static void n3_lcd_retuned(void)
 {
     if (n3_lcd) __atomic_store_n(&n3_lcd->retuned, 1, __ATOMIC_RELEASE);
+}
+
+/* Ultra: the VSYNC later (above 0) or earlier by us. */
+static void n3_lcd_move(int us)
+{
+    if (n3_lcd && us) __atomic_store_n(&n3_lcd->move, us, __ATOMIC_RELEASE);
 }
 
 static void n3_lcd_trouble(uint32_t count)
