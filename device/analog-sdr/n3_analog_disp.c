@@ -859,21 +859,51 @@ static int beam_queue_free(void)
     return held == 1;
 }
 
-typedef struct { uint64_t seen, finished, work; } beam_times; /* the end of the field seen, its rows drawn, drawing time */
+/* The rows to draw before the push: those of the first strip. ui_rows for a picture that never goes early (PAL). */
+static int beam_first_rows(const sdr_shm3_t *shm, int aspect, int ui_rows)
+{
+    const sdr_shm3_slot_t *sl = &shm->slot[__atomic_load_n(&shm->build_slot, __ATOMIC_ACQUIRE) % SHM3_NSLOTS];
+    if (sl->h != 240u || !(sl->fmt & SHM3_FMT_FIELD)) return ui_rows;
+    const int par = !!(sl->fmt & SHM3_FMT_PARITY);
+    cubic_setup(&yuv_geom[par], 240, aspect, 1, par);
+    return cubic_out_rows_ready(&yuv_geom[par], BEAM_LINES);
+}
 
-/* Send the surface with only the rows above the cut, then draw the others while the LCD scans. commit: the last
+typedef struct { uint64_t seen, finished, work; } beam_times; /* the end of the field seen, its rows drawn, drawing time */
+static beam_pacer beam_pacing;
+static int beam_slack_min;     /* since the last report, with the fields and strips that came too late */
+static uint32_t beam_slack_n, beam_behind;
+
+/* Rows from y on begin to be drawn at `at` for the surface shown at the VSYNC vs. */
+static void beam_strip(int *slack, uint64_t vs, int y, uint64_t at)
+{
+    const int left = (int)((int64_t)(vs + beam_scan_us(y)) - (int64_t)(at + BEAM_CHUNK_US));
+    if (left < *slack) *slack = left;
+    beam_behind += left < 0;
+}
+
+static void beam_slack(int slack)
+{
+    if (!beam_slack_n++ || slack < beam_slack_min) beam_slack_min = slack;
+    n3_lcd_move(beam_pace(&beam_pacing, slack));
+}
+
+/* Send the surface with only the rows of the first strip, then draw the others ahead of the LCD's scan. commit: the last
  * complete field. 0: not sent; 1: sent and complete; -1: sent, but the field did not come in time. */
 static int beam_send(const sdr_shm3_t *shm, uint32_t commit, yuv_stage_t *st, void *inst, int8_t plane,
                      int slot, uint8_t *dst, beam_times *t)
 {
     uint64_t deadline, now = now_us();
-    if (beam_decide(&beam, st->gen, now, n3_lcd_last_vsync(now), beam_queue_free(), &deadline) != BEAM_GO ||
+    const beam_reason why = beam_decide(&beam, st->gen, now, n3_lcd_last_vsync(now), beam_queue_free(), &deadline);
+    if (why == BEAM_PHASE) beam_slack(-(int)BEAM_CHUNK_US); /* too close to the VSYNC for a push */
+    if (why != BEAM_GO ||
         __atomic_load_n(&shm->commit_seq, __ATOMIC_ACQUIRE) != commit) return 0;
     const uint64_t sent = now;
     if (disp_push_counted(inst, plane, desc[slot])) _exit(1);
     beam_sent(&beam, st->gen);
 
-    int complete = 0;
+    const uint64_t vs = deadline - BEAM_LAST_US;
+    int complete = 0, slack = (int)((int64_t)vs - (int64_t)sent) - (int)BEAM_LATCH_US;
     for (;;) {
         const uint32_t pub = __atomic_load_n(&shm->pub_seq, __ATOMIC_ACQUIRE);
         complete = __atomic_load_n(&shm->commit_seq, __ATOMIC_ACQUIRE) != commit;
@@ -881,7 +911,10 @@ static int beam_send(const sdr_shm3_t *shm, uint32_t commit, yuv_stage_t *st, vo
         if (complete || now >= deadline) break;
         yuv_stage_t next = *st;
         t->work += try_prestage_yuv(shm, st->aspect, prestage_rows(shm), dst, &next, 0u, 0u);
-        if (next.gen == st->gen && next.slot == st->slot) *st = next; /* else the commit came just now */
+        if (next.gen == st->gen && next.slot == st->slot) { /* else the commit came just now */
+            if (next.done_y > st->done_y) beam_strip(&slack, vs, st->done_y, now);
+            *st = next;
+        }
         now = now_us();
         if (now >= deadline) continue;
         struct timespec ts = { 0, (long)(deadline - now) * 1000 };
@@ -891,6 +924,8 @@ static int beam_send(const sdr_shm3_t *shm, uint32_t commit, yuv_stage_t *st, vo
     const int draw = complete && now < deadline && __atomic_load_n(&push_us[slot], __ATOMIC_ACQUIRE) &&
         __atomic_load_n(&shm->active_slot, __ATOMIC_ACQUIRE) % SHM3_NSLOTS == st->slot &&
         __atomic_load_n(&sl->gen, __ATOMIC_ACQUIRE) == st->gen && sl->h == st->h && sl->fmt == st->fmt;
+    if (draw && st->done_y < DISP_H) beam_strip(&slack, vs, st->done_y, now);
+    beam_slack(slack);
     if (draw) { /* on this core alone: the helpers can be held up */
         const int par = !!(st->fmt & SHM3_FMT_PARITY);
         cubic_setup(&yuv_geom[par], (int)st->h, st->aspect, 1, par);
@@ -900,7 +935,7 @@ static int beam_send(const sdr_shm3_t *shm, uint32_t commit, yuv_stage_t *st, vo
     cubic_cache_reset(&yuv_cache);
     t->seen = now;
     t->finished = now_us();
-    beam_done(&beam, sent, t->seen, t->finished, deadline, draw);
+    beam_done(&beam, sent, t->finished, deadline, draw);
     return draw ? 1 : -1;
 }
 
@@ -2350,11 +2385,11 @@ int main(int argc, char **argv)
                 g_rc.aborts++;
                 staged.gen = 0; staged.done_y = 0;
             }
-            prestage_us += try_prestage_yuv(shm, ic.aspect_16_9, early ? BEAM_CUT : ui_rows, ion_va[pending_slot], &staged,
+            prestage_us += try_prestage_yuv(shm, ic.aspect_16_9, early ? beam_first_rows(shm, ic.aspect_16_9, ui_rows) : ui_rows, ion_va[pending_slot], &staged,
                                             g_rc.surf >= 0 ? g_rc.gen : 0u, g_rc.slot);
             if (!early && !g_race.on && !g_dl.cap)
                 prestage_us += tail_follow(shm, last_commit, ic.aspect_16_9, ui_rows, ion_va[pending_slot], &staged);
-            if (early && staged.gen && staged.gen != beam.decided && staged.done_y == BEAM_CUT && staged.h == 240u && (staged.fmt & SHM3_FMT_FIELD)) {
+            if (early && staged.gen && staged.gen != beam.decided && staged.done_y == beam_first_rows(shm, ic.aspect_16_9, ui_rows) && staged.h == 240u && (staged.fmt & SHM3_FMT_FIELD)) {
                 sent = beam_send(shm, last_commit, &staged, disp_inst, plane, pending_slot, ion_va[pending_slot], &by_beam);
                 n3_lcd_trouble(beam.trouble);
                 prestage_us += by_beam.work;
@@ -2604,7 +2639,9 @@ report:;
                 fprintf(stderr, "beam: early=%u/%u wait=%u phase=%u margin=%u queue=%u late=%u ahead_us=%u margin_min_us=%u\n", beam.fields, nrep,
                         beam.count[BEAM_WAIT], beam.count[BEAM_PHASE], beam.count[BEAM_MARGIN], beam.count[BEAM_QUEUE], beam.count[BEAM_LATE],
                         beam.fields ? (unsigned)(beam.early_sum / beam.fields) : 0u, (unsigned)beam.margin_min);
-            if (beam_on && beam.replace) fprintf(stderr, "beam: replaced=%u\n", beam.replaced);
+            if (beam_on) fprintf(stderr, "beam: replaced=%u slack_min_us=%d late_strips=%u\n", beam.replaced, beam_slack_min, beam_behind);
+            beam_slack_n = beam_behind = 0;
+            beam_slack_min = 0;
             beam_report_reset(&beam);
             beam_replace_update();
             exp_disp_latest_update();
