@@ -58,8 +58,8 @@ static void render_nv12(const uint32_t *s, unsigned h, unsigned w, const uint32_
     memset(to, 1, DISP_STRIDE * DISP_H * 3 / 2);
 }
 static void render_yuv_finish(const uint32_t *s, unsigned h, unsigned w, unsigned f, int a, uint8_t *to,
-                              const live_overlay *o, int y, int l) {
-    (void)f; (void)a; (void)y; (void)l;
+                              const live_overlay *o, int y, int l, int share) {
+    (void)f; (void)a; (void)y; (void)l; (void)share;
     render_nv12(s, h, w, NULL, o->ui, to);
 }
 static void resample_shm3_to_640x360(const uint32_t *s, unsigned w, unsigned h, unsigned p, const uint32_t *o, int a,
