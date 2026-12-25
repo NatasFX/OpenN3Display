@@ -1349,7 +1349,7 @@ static int g_chroma_smooth = 0;       /* analog.cmd set-chroma-smooth 0|1 */
 static volatile u32 g_tail_overlap = 1u;
 /* Bench opt-ins, read once at start (no analog.cmd command: they change thread placement or the strip grid).
  * exp_strips8: 8 decoder strips per field instead of 4 (CVBS_STRIPS). Not byte-identical to 4 strips (the H grid is
- * refitted per strip, sdr/cvbs/test_cvbs.c test_strips) and not live-benched since the parfor fix (§40.2).
+ * refitted per strip, sdr/cvbs/test_cvbs.c test_strips). NTSC in Low Latency Mode has 8 without it.
  * exp_dec_cores12: decode thread + parfor helpers on Cores 1-2 (N3_DEC_CPUS_CORES12) instead of 0-2; parfor then
  * splits in two, never three (§11.5, §40.1). */
 #define PATH_EXP_STRIPS8       ODJI_DIR "/exp_strips8"
@@ -4645,9 +4645,8 @@ static void demod_ensure_config(u32 vmode, int reset_demod, u32 ant_sel, int low
     c.brightness = (s8)clamp_int(g_brightness, -CVBS_ADJ_MAX, CVBS_ADJ_MAX);
     c.gamma      = (s8)clamp_int(g_gamma, -CVBS_ADJ_MAX, CVBS_ADJ_MAX);
     c.sharpness  = (u8)clamp_int(g_sharpness, 0, CVBS_SHARP_MAX);
-    /* 4 strips; 8 only with the exp_strips8 bench file (§36 W3/W4 rejected 6 / 8 strips on dec_us ~13 ms, measured
-     * while 30- and 40-row strips still ran parfor on two threads: §40.2) */
-    c.n_strips   = g_strips8 ? CVBS_STRIPS_MAX : low_latency && g_locked_ntsc ? CVBS_STRIPS_LOW : CVBS_STRIPS;
+    /* 4 strips; 8 for NTSC in Low Latency Mode (Ultra sends the first one ahead, n3_beam.h) or with the exp_strips8 bench file */
+    c.n_strips   = g_strips8 || (low_latency && g_locked_ntsc) ? CVBS_STRIPS_MAX : CVBS_STRIPS;
     c.weak_adapt    = (u8)(g_weak_adapt ? 1 : 0);
     c.chroma_smooth = !low_latency && g_chroma_smooth;
     c.rows_done     = low_latency && g_locked_ntsc && __atomic_load_n(&g_tail_overlap, __ATOMIC_RELAXED) ? video_tail_rows : NULL;

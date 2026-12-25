@@ -40,9 +40,9 @@ def test_decoder_config_carries_the_tuning_fields_with_the_magic() -> None:
     for field, source in (("despike", "g_despike"), ("mono_comb", "g_mono_comb"), ("contrast", "g_contrast"),
                           ("brightness", "g_brightness"), ("gamma", "g_gamma"), ("sharpness", "g_sharpness")):
         assert re.search(rf"c\.{field}\s*= .*{source}", cfg), field
-    # L4 was rejected on the bench (W3/W4): the decoder's default 4-strip grid (NTSC in Low Latency Mode: 6), 8 strips only with the
+    # L4 was rejected on the bench (W3/W4): the decoder's default 4-strip grid (NTSC in Low Latency Mode: 8), 8 strips otherwise only with the
     # exp_strips8 bench file since the parfor row-threshold fix (ANALOG_RESEARCH §40.2, tests/test_parfor_plan.py)
-    assert re.search(r"c\.n_strips\s*= g_strips8 \? CVBS_STRIPS_MAX : low_latency && g_locked_ntsc \? CVBS_STRIPS_LOW : CVBS_STRIPS;", cfg)
+    assert re.search(r"c\.n_strips\s*= g_strips8 \|\| \(low_latency && g_locked_ntsc\) \? CVBS_STRIPS_MAX : CVBS_STRIPS;", cfg)
     # The magic and the fields are set before either decoder call reads c.
     assert cfg.index("c.ext_magic") < cfg.index("cvbs_init(g_cv, &c)") < cfg.index("cvbs_config(g_cv, &c)")
 

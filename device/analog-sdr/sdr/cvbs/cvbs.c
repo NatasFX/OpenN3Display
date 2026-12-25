@@ -235,12 +235,6 @@ static void strip_rows(const cvbs_t *d, int k, int *r0, int *r1)
     if (d->rows == 240 && d->n_str == 4) {     /* NTSC: 64 + 64 + 64 + 48, the field ends on the shortest strip */
         *r0 = k * 64;
         *r1 = k == 3 ? 240 : *r0 + 64;
-    } else if (d->rows == 240 && d->n_str == CVBS_STRIPS_LOW) {
-        /* Low Latency Mode. Two of 64: the rows Ultra sends early (n3_beam.h) are out as soon as with 4 strips.
-         * Two of 24 at the end: the least that three threads share (n3_parfor_plan.h). */
-        static const uint8_t edge[CVBS_STRIPS_LOW + 1] = { 0, 64, 128, 160, 192, 216, 240 };
-        *r0 = edge[k];
-        *r1 = edge[k + 1];
     } else {
         *r0 = k * d->rows / d->n_str;
         *r1 = (k + 1) * d->rows / d->n_str;

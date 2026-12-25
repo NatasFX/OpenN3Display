@@ -237,7 +237,7 @@ static void (*g_cfg_fix)(cvbs_cfg_t *);
  * cp_update_dc), 0 below ma 24. click_shift 0: no blank. */
 static struct { int on, if_lpf, click_shift; } g_cpm;
 /* strip bookkeeping of the last run: rows of each cvbs_step in order, contiguous from 0 to the field's end */
-static struct { int field, next, fbad, steps, bad, smin, smax, max_rows, last_rows, cut_128, direct_swaps; } g_cov;
+static struct { int field, next, fbad, steps, bad, smin, smax, max_rows, direct_swaps; } g_cov;
 
 /* The same signal is generated once for back-to-back runs that differ only in the decoder settings. The key is
  * everything the generator reads (a time-varying CNR, g_cnr_at, may depend on more: never cached). */
@@ -375,8 +375,6 @@ static run_t run(const gen_t *g, long n, void (*cb)(const cvbs_t *, int, void *)
                 g_cov.fbad |= o.rows_from != g_cov.next;
                 g_cov.next = o.rows_to;
                 g_cov.steps++;
-                g_cov.last_rows = o.rows_to - o.rows_from;
-                g_cov.cut_128 += o.rows_to == 128;
                 if (g_cov.field >= 2 && o.rows_to - o.rows_from > g_cov.max_rows) g_cov.max_rows = o.rows_to - o.rows_from;
             }
             if (o.field_done) {
@@ -1416,14 +1414,10 @@ static void test_strips(void)
             g_tune.n_strips = (uint8_t)ns;
             const run_t r = capture_run(&g, 0.25, si ? 1 : 0);
             const int rows = g_cap_rows[si ? 1 : 0];
-            /* NTSC in 4: 64 64 64 48, in CVBS_STRIPS_LOW: 64 64 32 32 24 24 */
-            const int most = (ns == 4 || ns == CVBS_STRIPS_LOW) && !pal ? 64 : (rows + ns - 1) / ns;
+            const int most = ns == 4 && !pal ? 64 : (rows + ns - 1) / ns; /* NTSC in 4: 64 64 64 48 */
             CHECK(g_cov.field > 4 && !g_cov.bad && g_cov.smin == ns && g_cov.smax == ns && g_cov.max_rows == most,
                   "%s %d strips: %d bad fields, %d..%d steps per field, %d rows per strip", pal ? "PAL" : "NTSC", ns,
                   g_cov.bad, g_cov.smin, g_cov.smax, g_cov.max_rows);
-            if (ns == CVBS_STRIPS_LOW && !pal)
-                CHECK(g_cov.last_rows == 24 && g_cov.cut_128 >= g_cov.field, "low latency strips: the last has %d rows, %d of %d fields stop at row 128",
-                      g_cov.last_rows, g_cov.cut_128, g_cov.field);
             if (!si) { fields0 = r.fields; continue; }
             CHECK(r.fields == fields0 && r.par_ok == r.par_seen, "%s %d strips: field cadence", pal ? "PAL" : "NTSC", ns);
             const int n = g_cap_cnt[0] < g_cap_cnt[1] ? g_cap_cnt[0] : g_cap_cnt[1];
@@ -1481,7 +1475,7 @@ static void rd_cfg(cvbs_cfg_t *c)
 static void rd_field(const cvbs_t *d, int idx, void *ctx)
 {
     hash_fields(d, idx, ctx);
-    const int from = g_rd.n_strips == CVBS_STRIPS_LOW && d->rows == 240 ? 216 : d->rows == 240 ? 192 : 216;
+    const int from = g_rd.n_strips == CVBS_STRIPS_MAX ? 210 : d->rows == 240 ? 192 : 216; /* the first row of the last strip */
     for (int y = from; g_rd.d && y < g_rd.rows; y++)
         g_rd.bad += d->row_ok[y] != 1 || memcmp(g_rd.row[y], (const uint8_t *)d->fb + y * CVBS_YUV_ROW, CVBS_YUV_ROW) != 0;
     g_rd.fields += g_rd.rows == d->rows;
@@ -1491,7 +1485,7 @@ static void rd_field(const cvbs_t *d, int idx, void *ctx)
 static void test_rows_done(void)
 {
     static const struct { int pal, strips; double cnr, holes; } C[] = {
-        { 0, 6, 18, 0 }, { 0, 6, 20, 21 }, { 0, 4, 20, 0 }, { 1, 4, 20, 0 } };
+        { 0, 8, 18, 0 }, { 0, 8, 20, 21 }, { 0, 4, 20, 0 }, { 1, 4, 20, 0 } };
     bars = BARS;
     g_cfg_fix = rd_cfg;
     for (unsigned i = 0; i < sizeof C / sizeof *C; i++) {
@@ -1935,7 +1929,7 @@ static void test_dc_lines(void)
         for (int i = 0; i < 4; i++) {
             gen_t g = { std_of(pal), 15.36e6, 34, 1.0, 0, 100 + C[i].grey };
             tune_base(CVBS_PRESET_HYBRID, CVBS_DEINT_BOB, CVBS_MODE_COLOR);
-            g_tune.ext_magic = CVBS_CFG_EXT_MAGIC; g_tune.mono_comb = 1; g_tune.n_strips = CVBS_STRIPS_LOW;
+            g_tune.ext_magic = CVBS_CFG_EXT_MAGIC; g_tune.mono_comb = 1; g_tune.n_strips = CVBS_STRIPS_MAX;
             memset(&g_dl, 0, sizeof g_dl);
             g_dc = C[i].dc;
             run(&g, (long)(0.4 * g.fs), dc_field, 0);
