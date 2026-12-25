@@ -155,6 +155,7 @@ static double pulse(const gen_t *g, int h, int *vbi, int *field2)
 }
 
 /* composite at time t (s): blank 0, white 1 */
+static double g_white, g_white_s;        /* a white picture from g_white s on, for g_white_s: what lies below g_cut is noise then */
 static float level(const gen_t *g, double t)
 {
     const cvbs_std_t *S = g->S;
@@ -201,6 +202,7 @@ static float level(const gen_t *g, double t)
         float yy, uu, vv;
         picture(g, 2 * row + par, x, (int)(frame * 2 + f2), &yy, &uu, &vv);
         lvl += yy + a * (uu * sin(ph) + sw * vv * cos(ph));
+        if (g_white_s > 0.0 && t >= g_white && t < g_white + g_white_s) lvl = 1.0;
     }
     return (float)(lvl * (1.0 - low) + low * tip);
 }
@@ -308,7 +310,7 @@ static run_t run(const gen_t *g, long n, void (*cb)(const cvbs_t *, int, void *)
             else code = atan2(q * pi_ - i * pq_, i * pi_ + q * pq_) * 127.0 / M_PI;
             pi_ = i; pq_ = q;
         }
-        if (g_cut != 0.0 && code < g_cut) code = g_cut + 12;
+        if (g_cut != 0.0 && code < g_cut) code = g_white_s > 0.0 ? g_cut - 24 + (double)((uint32_t)(k * 2654435761u) >> 27) : g_cut + 12;
         long c = lround(code);
         sig[k] = (int8_t)(c < -127 ? -127 : (c > 127 ? 127 : c));
     }
@@ -1889,6 +1891,22 @@ static void test_strong_light(void)
         }
 }
 
+/* The brightest light: the picture is white and the whole blanking interval is out of the filter, noise in its place. */
+static void test_blanking_gone(void)
+{
+    for (int pal = 0; pal < 2; pal++) {
+        gen_t g = { std_of(pal), 15.36e6, 30, 0.6, 0, 0 };
+        memset(&g_sc, 0, sizeof g_sc);
+        g_step = -22 * 3.0; g_step_at = g_white = pal ? 0.245 : 0.205; g_step_tau = 0.3; g_cut = -75; g_white_s = 0.1;
+        run(&g, (long)((pal ? 0.55 : 0.45) * g.fs), step_field, 0);
+        g_step = g_cut = g_white_s = 0.0;
+        printf("%s blanking gone: %d fields, %d without sync, lines moved by %.2f us\n", pal ? "PAL" : "NTSC", g_sc.n, g_sc.poor,
+               g_sc.moved * (pal ? 64.0 : 63.556));
+        CHECK(g_sc.n >= 8 && g_sc.poor <= 1, "the brightest light costs one field at most");
+        CHECK(g_sc.moved * 64 < 0.6, "the lines stay in place");
+    }
+}
+
 /* Short light or dark lines: 12-pixel pieces that stand out of an even picture, a field */
 static struct { int n, pieces; } g_dl;
 static void dc_field(const cvbs_t *d, int idx, void *ctx)
@@ -2075,6 +2093,7 @@ int main(int argc, char **argv)
     test_level_drift();
     test_light_step();
     test_strong_light();
+    test_blanking_gone();
     test_dc_lines();
     test_carrier();
     test_phase1a();

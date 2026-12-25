@@ -911,8 +911,8 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
     mj.d = d; mj.v = v; mj.lo = lo;
     mj.win = (recovering ? 3.0 : 1.0) * d->spu;
     run_slices(d, (int)(hi - lo + 1), meas_slice, &mj);    /* measure in parallel, feed the grid in order */
-    meas_shifted(&mj, (int)(hi - lo + 1), !recovering);
-    meas_cut(&mj, (int)(hi - lo + 1), !recovering && d->locked);
+    meas_shifted(&mj, (int)(hi - lo + 1), !recovering || d->locked);
+    meas_cut(&mj, (int)(hi - lo + 1), d->locked);
     /* A few false pulses must not steer the flywheel or extend its timeout. */
     float errors[MEAS_MAX];
     for (int i = 0; i <= hi - lo; i++) {

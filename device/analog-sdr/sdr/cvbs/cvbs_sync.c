@@ -161,6 +161,10 @@ int cvbs_grid_resume(cvbs_t *d, float *errors, int n, int tried)
 #ifndef PORCH_FLAT
 #define PORCH_FLAT 0.3f                /* sync heights: the burst and a little noise */
 #endif
+#ifndef FLAT_ENDS
+#define FLAT_ENDS 0.35f                 /* sync heights: noise of the flat picture beside the blanking */
+#endif
+#define WHITE_SYNCS 2.5f               /* white above black, in sync heights */
 #ifndef SHIFT_MIN
 #define SHIFT_MIN 0.3f                 /* sync heights: smaller shifts are left to the tracked level */
 #endif
@@ -235,6 +239,31 @@ int cvbs_measure(const cvbs_t *d, const cvbs_view_t *v, double pred, double win,
     return ok;
 }
 
+/* The brightest light moves the whole blanking interval out of the filter: noise in its place, between two ends of
+ * picture that are flat. Returns 1 with the black of a white picture. */
+static int blanking_gone(const cvbs_t *d, const cvbs_view_t *v, double pred, float *blank, float *x)
+{
+    const double spu = d->spu, h = d->sync_h;
+    const int64_t s0 = (int64_t)m_floor(pred - 5.0 * spu);
+    const int n = (int)(19.0 * spu), a = (int)(2.8 * spu), b = (int)(5.6 * spu), c = (int)(13.6 * spu), e = (int)(15.8 * spu);
+    if (s0 < 0 || n > LRAW || !avail(v, (double)s0, (double)(s0 + n)) || cvbs_in_hole(v, (double)s0, (double)(s0 + n))) return 0;
+    for (int i = 0; i < n; i++) x[i] = cvbs_vget(d, v, (uint64_t)(s0 + i));
+    float t[160], m1, m2, near = 0.0f, in = 0.0f;
+    if (a > 160 || n - e > 160) return 0;
+    for (int i = 0; i < a; i++) t[i] = x[i];
+    m1 = median_f(t, a);
+    for (int i = e; i < n; i++) t[i - e] = x[i];
+    m2 = median_f(t, n - e);
+    const float low = m1 < m2 ? m1 : m2;
+    if (m_fabsf(m1 - m2) > h) return 0;
+    *blank = (m1 > m2 ? m1 : m2) - WHITE_SYNCS * (float)h;
+    if ((*blank - (float)h) * (float)d->cfg.fs > -256.0f * FILTER_EDGE) return 0;
+    for (int i = 0; i < a; i++) near += m_fabsf(x[i] - m1);
+    for (int i = e; i < n; i++) near += m_fabsf(x[i] - m2);
+    for (int i = b; i < c; i++) in += m_fabsf(x[i] - low);
+    return near < FLAT_ENDS * (float)h * (float)(a + n - e) && in > 0.8f * (float)h * (float)(c - b);
+}
+
 /* A strong light moves the sync tip out of the receiver's filter: the pulse is gone, the back porch behind it is not.
  * Returns 1 for a flat porch at the place the grid predicts, when the tip below it would be outside the filter. */
 int cvbs_porch(const cvbs_t *d, const cvbs_view_t *v, double pred, float *blank, float *x)
@@ -246,9 +275,11 @@ int cvbs_porch(const cvbs_t *d, const cvbs_view_t *v, double pred, float *blank,
     float dev[160];
     for (int i = 0; i < n; i++) dev[i] = x[i] = cvbs_vget(d, v, (uint64_t)(s0 + i));
     *blank = median_f(x, n);
-    if ((*blank - d->sync_h) * (float)d->cfg.fs > -256.0f * FILTER_EDGE) return 0;
-    for (int i = 0; i < n; i++) dev[i] = m_fabsf(dev[i] - *blank);
-    return median_f(dev, n) < PORCH_FLAT * d->sync_h;
+    if ((*blank - d->sync_h) * (float)d->cfg.fs <= -256.0f * FILTER_EDGE) {
+        for (int i = 0; i < n; i++) dev[i] = m_fabsf(dev[i] - *blank);
+        if (median_f(dev, n) < PORCH_FLAT * d->sync_h) return 1;
+    }
+    return blanking_gone(d, v, pred, blank, x);
 }
 
 /* ---------------------------------------------------------------- V-sync */
