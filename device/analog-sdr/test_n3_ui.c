@@ -245,6 +245,12 @@ static void menu_tiles(void)
     CHECK(menu_low_latency_locked(&m, SET_DESPIKE));
     CHECK(menu_quad_locked(&m, SET_ANTENNA, "Quad") && !menu_quad_locked(&m, SET_ANTENNA, "Dual"));
     CHECK(!menu_quad_locked(&m, SET_FORMAT, "Quad") && !menu_low_latency_locked(&m, SET_ANTENNA));
+    for (int a = 0; a < ANT_MODES; a++) CHECK(menu_antenna(&m, a) == a);
+    m.low_latency = LOW_LATENCY_ULTRA; /* always Dual: no change of antenna in flight */
+    CHECK(menu_low_latency_locked(&m, SET_ANTENNA) && !menu_low_latency_locked(&m, SET_AUTOLEVEL));
+    CHECK(menu_antenna(&m, ANT_AUTO) == ANT_DUAL && menu_antenna(&m, ANT_2) == ANT_DUAL && menu_antenna(&m, ANT_3) == ANT_DUAL);
+    CHECK(menu_antenna(&m, ANT_QUAD) == ANT_QUAD && menu_antenna(&m, ANT_DUAL) == ANT_DUAL);
+    m.low_latency = LOW_LATENCY_STANDARD;
     CHECK(!menu_low_latency_locked(&m, SET_WEAK_ADAPT) && !menu_low_latency_locked(&m, SET_LOW_LATENCY));
 
     /* every setting is a tile somewhere, and OK steps it to its next value */

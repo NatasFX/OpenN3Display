@@ -2025,7 +2025,12 @@ int main(int argc, char **argv)
     }
     CHECK(d->have_grid && view.wr >= 35ULL * cfg.fs, "COAST must continue past 30 seconds");
     CHECK(d->blanking_corrections == 0, "flat input must not steer horizontal phase");
+    d->ae_black = 0.2f;
+    d->ae_gain = 1.7f;
+    cvbs_restart(d);
+    CHECK(d->ae_black == 0.2f && d->ae_gain == 1.7f && !d->have_grid, "another antenna: a new grid, the same auto level");
     cvbs_reset(d);
+    CHECK(d->ae_black == 0.0f && d->ae_gain == 1.0f, "another channel: auto level from the start");
     d->hist_n = 1;
     d->hist_par[d->hh] = 0;
     d->hist[d->hh][CVBS_W] = 0xff00ff00u;

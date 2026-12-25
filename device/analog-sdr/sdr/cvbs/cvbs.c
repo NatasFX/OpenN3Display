@@ -219,6 +219,14 @@ int cvbs_carrier_khz(const cvbs_t *d)
     return (int)m_round(middle * (float)d->cfg.fs / 256000.0f);
 }
 
+void cvbs_restart(cvbs_t *d)
+{
+    const float black = d->ae_black, gain = d->ae_gain;
+    cvbs_reset(d);
+    d->ae_black = black;
+    d->ae_gain = gain;
+}
+
 /* ---------------------------------------------------------------- geometry */
 
 /* strip k of d->n_str (fixed within a field: a cfg change waits for field_advance) */

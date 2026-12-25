@@ -4748,7 +4748,7 @@ static __attribute__((noinline)) void freeze_report(int cause, const n3_freeze *
  * each field presented when it closes. No lock: static after 120 ms (the last field holds until then). */
 static void demod_worker_main(void)
 {
-    u32 seen_epoch = 0xffffffffu, seen_reset_epoch = 0u, last_vmode = 0xffffffffu;
+    u32 seen_epoch = 0xffffffffu, seen_freq = 0u, seen_reset_epoch = 0u, last_vmode = 0xffffffffu;
     int field_rows = 0;           /* rows of the open field already finished */
     int field_poor = 0;           /* its strips that coasted on the grid or slipped */
     n3_video_lock video_lock;
@@ -4806,6 +4806,8 @@ static void demod_worker_main(void)
         int low_latency = __atomic_load_n(&g_low_latency, __ATOMIC_RELAXED);
         if (cur_epoch != seen_epoch || cur_vmode != last_vmode || do_reset) {
             /* new stream epoch (retune, antenna, mode): positions before it are another signal */
+            const int same_camera = cur_freq == seen_freq && cur_vmode == last_vmode && !do_reset;
+            seen_freq = cur_freq;
             seen_epoch = cur_epoch;
             last_vmode = cur_vmode;
             g_stage_open = 0;
@@ -4816,7 +4818,8 @@ static void demod_worker_main(void)
             mset(&video_lock, 0, sizeof video_lock);
             __atomic_store_n(&g_st_on_time, 0u, __ATOMIC_RELAXED);
             demod_ensure_config(cur_vmode, do_reset, cur_ant, low_latency);
-            cvbs_reset(g_cv);
+            if (same_camera) cvbs_restart(g_cv);
+            else cvbs_reset(g_cv);
             conc_seen = cvbs_stats(g_cv)->rows_concealed;
         } else {
             demod_ensure_config(cur_vmode, 0, cur_ant, low_latency);

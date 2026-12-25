@@ -1604,7 +1604,7 @@ static void load_and_apply_analog_conf(input_ctl_t *ic, int cli_band_set, int cl
              ic->std_mode,
              ic->fast_bw ? "set-vmode fast\n" : "set-vmode quality\n",
              ic->preset, ic->auto_level,
-             k_ant_cmds[ic->ant_mode],
+             k_ant_cmds[menu_antenna(&ic->menu, ic->ant_mode)],
              ic->vsign_pos,
              ic->aspect_16_9 ? "set-aspect 16:9\n" : "set-aspect 4:3\n", ic->saturation, !!ic->menu.low_latency);
     send_analog_cmd(ic->cmd_path, cmd);
@@ -1638,10 +1638,14 @@ static void apply_setting(input_ctl_t *ic, menu_setting_t set, int delta)
         snprintf(cmd, sizeof cmd, "set-standard %d\n", ic->std_mode);
         send_analog_cmd(ic->cmd_path, cmd);
         break;
-    case SET_LOW_LATENCY:
+    case SET_LOW_LATENCY: {
+        const int antenna = menu_antenna(&ic->menu, ic->ant_mode);
         ic->menu.low_latency = (ic->menu.low_latency + LOW_LATENCY_MODES + delta) % LOW_LATENCY_MODES;
         send_analog_cmd(ic->cmd_path, ic->menu.low_latency ? "set-low-latency 1\n" : "set-low-latency 0\n");
+        if (menu_antenna(&ic->menu, ic->ant_mode) != antenna)
+            send_analog_cmd(ic->cmd_path, k_ant_cmds[menu_antenna(&ic->menu, ic->ant_mode)]);
         break;
+    }
     case SET_STATUS_LINE:
         ic->show_osd = !ic->show_osd;
         break;
@@ -1921,7 +1925,7 @@ static ui_view ui_now(input_ctl_t *ic, const sdr_shm3_t *shm, uint64_t frame_age
             [SET_STATUS_LINE] = ic->show_osd && !menu_low_latency_locked(&ic->menu, SET_STATUS_LINE) ? "On" : "Off", [SET_FORMAT] = fmt[dvr_mode],
             [SET_LOW_LATENCY] = ic->menu.low_latency == LOW_LATENCY_ULTRA ? "Ultra" : ic->menu.low_latency ? "Standard" : "Off",
             [SET_DECODER] = ic->preset || ic->menu.low_latency ? "Hybrid" : "Quality", [SET_AUTOLEVEL] = ic->auto_level ? "On" : "Off",
-            [SET_ANTENNA] = ant[ic->ant_mode], [SET_VSIGN] = ic->vsign_pos ? "+1" : "-1",
+            [SET_ANTENNA] = ic->menu.low_latency == LOW_LATENCY_ULTRA ? "Dual" : ant[ic->ant_mode], [SET_VSIGN] = ic->vsign_pos ? "+1" : "-1",
             [SET_BRIGHTNESS] = bright, [SET_CONTRAST] = contr, [SET_GAMMA] = gam,
             [SET_SHARPNESS] = sharp[ic->sharpness], [SET_DESPIKE] = ic->despike && !ic->menu.low_latency ? "On" : "Off",
             [SET_MONO_COMB] = ic->mono_comb ? "On" : "Off",
