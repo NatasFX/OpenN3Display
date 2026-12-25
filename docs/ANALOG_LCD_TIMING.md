@@ -205,8 +205,18 @@ up to about 1 ms), from the LED to the first lit row being sent to the LCD. The 
 
 The spread is a saw-tooth, not chance: the latency grows by 16.7 ms and falls back every 16.7 s, and around that line it varies by 0.4
 to 0.6 ms. That is the beat of 60.00 and 59.94 Hz. The row in which the light begins fits a sensor at 60.000 Hz behind a
-video output at 59.94 Hz, so this camera adds 0 to 16.7 ms by itself `[ASSUMPTION]`: no other camera was measured. The goggles cannot
-remove it.
+video output at 59.94 Hz, so this camera adds 0 to 16.7 ms by itself. The goggles cannot remove it. No other camera was measured.
+
+`[LIVE]` **Without a camera** the cycle is gone. A microcontroller made the NTSC signal (59.94 Hz, into the same transmitter) and changed the
+picture at the first line of a field, 40 times over about 43 s in each mode. From that line leaving the microcontroller to the first row being sent
+to the LCD, clocks as above (reads about 0.5 ms short, not corrected):
+
+| Mode | Mean | Least | Most | Fields lost |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 23.1 ms | 22.8 | 23.5 | 0 of 2820 |
+| Ultra (1 ms earlier) | 19.7 ms | 19.3 | 20.2 | 0 of 2820 |
+
+About 15 ms of it is the time the field itself takes on air. So with this camera more than half of the LED's 44.5 ms came from the camera.
 
 `[LIVE]` From the end of a field to its VSYNC, one lock of about 40 s for each, two antennas:
 
