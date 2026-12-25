@@ -26,14 +26,17 @@ Settings > **Low Latency Mode**, saved as `low_latency=0/1/2` in `analog.conf`. 
 | Decoder | the user's settings | HYBRID, BOB | as Standard |
 | Scaling | cubic | bilinear, both directions | as Standard |
 | LCD, stable NTSC | stock 60 Hz | 59.94006 Hz, phase follows the submission | 59.94006 Hz, phase follows the end of the field |
-| Submission to `VIDEO0` | complete field | complete field | upper 560 rows, the others drawn ahead of the LCD scan |
-| NTSC strips, lines | 64/64/64/48 | 64/64/32/32/24/24 | as Standard |
-| Quad antennas | Quad | run as Dual | run as Dual |
-| Locked in the menu | – | Status, Decoder, Streak filter, Chroma smooth | as Standard |
+| Submission to `VIDEO0` | complete field | complete field | the first 30 lines, the others drawn ahead of the LCD scan |
+| NTSC strips, lines | 64/64/64/48 | 8 of 30 | as Standard |
+| Antennas | the user's setting | the user's setting, Quad runs as Dual | always Dual |
+| Locked in the menu | – | Status, Decoder, Streak filter, Chroma smooth | as Standard, and Antenna |
 
 - The user's own settings are kept and return with Off. The mode changes between two fields, so the decoder keeps its
   lock, colour and levels `[LIVE, R1, -47 dB]`: 16 new locks in a test of 21 changes before, 0 now. One of five changes from Ultra to Off
   still skipped two fields (55 ms), the return of the LCD to 60 Hz.
+- **A change of antenna** starts the stream again: the picture stands still for 50 to 68 ms, and Ultra needs up to 1.2 s to send fields
+  early again (48 changes `[LIVE]`). Auto makes such a change just when the signal is bad. So Ultra keeps Dual, which joins both antennas all the
+  time and costs no latency that was seen. Auto level now goes on where it was: brightness moves by at most 8 of 255 after a change, up to 80 before.
 - **Quad** takes about 3 ms more to decode `[LIVE]`. Only the stream request changes, the radio stays tuned for four chains, so
   neither way needs a retune. Two such changes left out 0.13 to 0.19 s of pictures. A third, at the end of a battery,
   did not lock again in 20 s with the carrier present; the cause is open.
@@ -77,7 +80,7 @@ The rate alone is not enough: a first test at 59.939 Hz without a chosen phase h
 
 A separate process (`n3_lcd_watch`) owns the timing. It only starts from the known stock timing, checks what it wrote,
 and gives 60 Hz back when the mode ends, the signal is gone for 45 s, or the renderer ends or is killed. `[LIVE]` for a
-normal exit, a `SIGKILL` and forced PAL. Phase limits are 2 to 6 ms (Ultra -0.5 to 7.5 ms). Outside them for 6 s it
+normal exit, a `SIGKILL` and forced PAL. Phase limits are 2 to 6 ms (Ultra -13.5 to 3 ms). Outside them for 6 s it
 recalibrates, at most every 120 s, or about 9 s after a channel change or more than 3 s without a picture.
 
 ## Blackouts at a timing change
@@ -121,8 +124,20 @@ to 2. That it blanks less often is `[ASSUMPTION]`: this part was not filmed.
 ## Ultra
 
 Ultra (called *Beam* in the code and the log) is for a pilot who accepts a tear now and then for an earlier picture. A
-surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the field ends. The LCD needs 8.1 ms to reach row
-560, and the renderer draws the others in that time. The rules are in `n3_beam.h`, the sending in `beam_send`.
+surface goes to `VIDEO0` as soon as the first of the field's eight strips is decoded, 10.7 ms before the field ends. The LCD begins with it
+7 to 9 ms before the end of the field, and each further strip is drawn 3 to 5 ms before the scan reaches it. The rules are in `n3_beam.h`, the
+sending in `beam_send`.
+
+**The LCD runs only as far ahead as the signal allows** (`beam_pace`). Every field gives a slack: the least time left at the push or at any strip.
+Under 0.3 ms within a second, the LCD goes later at once, by up to 2 ms. Over 2.3 ms for 20 s, it goes earlier again. If such a step is taken
+back within a minute, the wait doubles, up to 10 minutes. So a camera with uneven fields keeps the time it needs, and an even one gets the least latency.
+
+The LCD moves without leaving 59.94 Hz (`n3_lcd_step`): some frames with one line more or less, 14.4 µs each. Each of the two timing changes this
+takes also cuts the 42 empty lines before a VSYNC, 0.6 ms `[LIVE]`. Before that was counted, a step of 1 ms later moved nothing.
+
+- `[LIVE]` Pushes of some fields held up by as much as 5 ms on purpose: 4 steps, 3 of 2340 fields with a strip behind the scan, and back afterwards.
+- `[MODEL]` With the usual drift of 0.42 ms a minute: 11 steps in 30 minutes, no late field. Each step is two timing changes, see above for what they can do.
+- Where only the driver can change the timing, the phase is the one of the first version, 1.5 ms earlier, and does not move.
 
 - **Complete frames instead**, from the next field on: with a menu, message or card on the picture, an unknown VSYNC, too little time
   before the scan, or a frame still waiting in `VIDEO0`. Ultra comes back after four complete fields, the last three of them good.
@@ -151,12 +166,9 @@ surface goes to `VIDEO0` with its upper 560 rows drawn, about 3 ms before the fi
   its own 1 ms tick, so the arrivals were 14.6 to 19.0 ms apart (60 859 fields) while the camera's fields vary by 0.03 ms. Now the ends are
   16.4 to 16.9 ms apart. One arrival 2.3 ms out of step paused Ultra for 12 fields before, and a like one no longer did (one case each).
   A field that is really late keeps its arrival time. No change in latency.
-- `[LIVE]` **Two fields may end up to 2 ms more or less than one period apart**, since two antennas deliver in 1 ms steps. With
-  1.4 ms Ultra fell back 23 times in about a minute, with 2 ms 2 times.
-- `[LIVE]` **Phase:** the VSYNC comes about 1 ms after the end of the field, 1.5 ms earlier than in the first version. With 1 ms, in four locks each way
-  a field ended 1.78 ms before its VSYNC instead of 2.80 (Standard: 5.15 instead of 5.58, from the last strip's rows).
-  16 minutes had no late field and no VSYNC gap. After three fields without enough time, later locks use the first phase.
-- **The price:** a complete frame in this phase misses the VSYNC and waits for the next, 17 to 19 ms after the end of the field.
+- **Two fields may end up to 5 ms more or less than one period apart.** It was 2 ms while the time left was not measured.
+- **The price:** a complete frame in this phase waits for the next VSYNC, 8 to 10 ms after the end of the field, and that is 16.7 ms later than the
+  fields sent early.
 - `[LIVE]` **Recording** does not end Ultra: both formats copy the receiver's complete field, never the surface on the LCD. An MP4 + HUD
   clip of 161 s on an SD card (untethered, opened from the goggles' menu) lost no picture in Standard or Ultra (about 20 s of it in Ultra). AVI with Ultra was not measured. With the
   mode off, recording to the SD card loses pictures, on `dev` too (issue 68).
@@ -170,14 +182,14 @@ is `[MODEL]`, shown on the simulated display only, and a camera that restarts in
 
 ## The end of the field
 
-The last strip can only start when the field has ended, so a shorter one is ready sooner. 24 lines is the least that three
-threads still share, and Ultra's 560 rows need exactly 128 lines, so the first two strips stay at 64.
+The last strip can only start when the field has ended, so a shorter one is ready sooner. Ultra gains more from a short *first* strip, which lets
+the LCD start sooner. So Low Latency Mode has eight strips of 30 now. Measured before that change:
 
 | Strips, Dual, µs `[LIVE]` | Standard: last samples to `VIDEO0` p50 / p95 | Ultra: last samples to lower rows drawn p50 / p95 | Decoding per field |
 | --- | ---: | ---: | ---: |
 | 64/64/64/48 | 2202 / 2432 | 2890 / 3082 | 7163-7302 |
-| **64/64/32/32/24/24** | **1503 / 1707** | **1498 / 1778** | 7380-7484 |
-| 8 of 30 (`exp_strips8`) | 1568 / 1826 | 1860 / 2124 | 7542-7688 |
+| 64/64/32/32/24/24 | 1503 / 1707 | 1498 / 1778 | 7380-7484 |
+| 8 of 30 | 1568 / 1826 | 1860 / 2124 | 7542-7688 |
 
 In both modes the rows of the last strip also go to the renderer while the strip is decoded (`cfg.rows_done`, `tail_follow`) `[LIVE]`: 0.37 ms
 sooner at the submission in Standard, 0.35 ms in Ultra, with the same bytes. In Standard the LCD phase follows, so this
@@ -190,9 +202,10 @@ becomes latency. In Ultra the phase counts from the end of the field, so there i
 | Mode | Frames | Mean |
 | --- | --- | ---: |
 | Standard | 12 14 13 12 14 12 | 53.5 ms |
-| Ultra | 10 13 11 11 12 13 12 12 | 49 ms |
+| Ultra, before the first strip went alone | 10 13 11 11 12 13 12 12 | 49 ms |
+| **Ultra** | 11 12 10 10 10 | **44 ms** |
 
-The difference, 4.5 ms, has an error of about 5 ms. **Off was not counted in this session**, so these figures give no gain over
+Each mean has an error of several ms. **Off was not counted in this session**, so these figures give no gain over
 Off. **Counts like these are not comparable** unless they cover whole turns of the cycle below.
 
 `[LIVE]` An LED in front of the camera, lit by a microcontroller 40 times in each mode, with the clocks matched over USB (a fixed error of
@@ -200,8 +213,9 @@ up to about 1 ms), from the LED to the first lit row being sent to the LCD. The 
 
 | Mode | Mean | Least | Most |
 | --- | ---: | ---: | ---: |
-| Standard | 49.0 ms | 40.2 | 57.0 |
-| Ultra | 44.5 ms | 36.4 | 53.8 |
+| Standard | 50.3 ms | 41.7 | 58.6 |
+| Ultra, before | 44.5 ms | 36.4 | 53.8 |
+| **Ultra** | **37.0 ms** | 28.7 | 44.9 |
 
 The spread is a saw-tooth, not chance: the latency grows by 16.7 ms and falls back every 16.7 s, and around that line it varies by 0.4
 to 0.6 ms. That is the beat of 60.00 and 59.94 Hz. The row in which the light begins fits a sensor at 60.000 Hz behind a
@@ -214,16 +228,20 @@ to the LCD, clocks as above (reads about 0.5 ms short, not corrected):
 | Mode | Mean | Least | Most | Fields lost |
 | --- | ---: | ---: | ---: | ---: |
 | Standard | 23.1 ms | 22.8 | 23.5 | 0 of 2820 |
-| Ultra (1 ms earlier) | 19.7 ms | 19.3 | 20.2 | 0 of 2820 |
+| Ultra, before | 19.7 ms | 19.3 | 20.2 | 0 of 2820 |
+| **Ultra** | **10.3 ms** | – | – | 0 of 2400 |
 
-About 15 ms of it is the time the field itself takes on air. So with this camera more than half of the LED's 44.5 ms came from the camera.
+`[LIVE]` Filmed at 240 fps, from an LED on the microcontroller that follows the change to the first light on the panel: **5 5 4 frames in Ultra (19 ms)**, 7 7 7 7 before
+(29 ms). This is transmitter to eye, the panel's own response included.
 
-`[LIVE]` From the end of a field to its VSYNC, one lock of about 40 s for each, two antennas:
+A field takes 16.7 ms on air, and this Ultra shows its upper rows while the lower ones are still being sent.
+
+`[LIVE]` Before the first strip went alone, from the end of a field to its VSYNC, one lock of about 40 s for each, two antennas:
 
 | Setting | Median | Fields not shown on time, weak LED |
 | --- | ---: | --- |
 | Ultra, 1 ms earlier (before) | 1.5 ms | 0 of 1260 |
-| **Ultra, 1.5 ms earlier (now)** | 1.0 ms | 0 of 1260 |
+| Ultra, 1.5 ms earlier | 1.0 ms | 0 of 1260 |
 | Ultra, 2.5 ms earlier | 0.0 ms | 0 of 1200 |
 | Ultra, 3 ms earlier | -0.4 ms | 0 of 1200 |
 | Standard | 5.1 ms | 0 of 1200 |
@@ -231,8 +249,7 @@ About 15 ms of it is the time the field itself takes on air. So with this camera
 | Standard, 1.6 ms earlier | 3.4 ms | 5 of 1200 |
 | Standard, 2 ms earlier | 3.0 ms | 47 of 1200 |
 
-The camera and the LCD drift apart by 0.4 ms a minute, so a lock has to leave room: Standard already ends where fields begin to miss, and
-Ultra at 1.5 ms ends about where 3 ms was measured. No other pair of line and frame lengths near this one comes closer
+The camera and the LCD drift apart by 0.4 ms a minute, so a lock has to leave room: Standard already ends where fields begin to miss. No other pair of line and frame lengths near this one comes closer
 to the camera's rate `[MODEL]`. Off waits 13 to 16 ms on average; `exp_race` took 1 to 2 ms off that but hid and repeated two to three
 times as many fields, `exp_prestage_par` and `exp_disp_latest` were not faster.
 
@@ -250,13 +267,14 @@ Files in `/data/local/tmp/odji/`. None is needed in normal use.
 
 | Switch | Effect | Read |
 | --- | --- | --- |
-| `exp_beam_early` | Ultra's phase earlier by the µs written in it (0 to 3000; 0: the first phase). Without the file 1500 | before a lock |
+| `exp_beam_early` | Ultra's phase at the lock earlier by the µs written in it (0 to 13000; up to 3000 it is meant for a phase that stays). Without the file 10500 | before a lock |
 | `no_beam_replace` | a busy queue ends the early rows, as before | with every report |
 | `no_ultra_hold` | Ultra stays Ultra on a weak signal | at start |
 | `no_tail_overlap`, or `set-tail-overlap 0` in `analog.cmd` | the last strip goes to the renderer whole | at start / at once |
 
 In the renderer's log, `LCDPHASE` lines report each lock, return to 60 Hz and link reset. While Ultra runs, a `beam:` line every 2 s
-counts the fields sent early, the others by reason (`wait`, `phase`, `margin`, `queue`, `late`) and gives the least time left before the scan.
+counts the fields sent early, the others by reason (`wait`, `phase`, `margin`, `queue`, `late`) and gives the least time left before the scan of the last
+rows. `slack_min_us` is what `beam_pace` saw, `late_strips` counts strips drawn behind the scan, and `LCDPHASE moved by` is a step.
 `exp_race` (`n3_vsync.h`) times its own pushes and waits while Low Latency Mode is on.
 
 ## Tried and dropped
@@ -267,7 +285,7 @@ All `[LIVE]` on the bench.
 | --- | --- |
 | Wait until 1.5 or 3.5 ms before the predicted VSYNC | more drops and repeats |
 | Hardware scaling | `VIDEO0` returned -1001, no V2D node found |
-| Following the camera with small porch changes (one line more or less) | every change by the driver leaves a gap, and no QSync backend was found |
+| Following the camera with small porch changes (one line more or less), by the driver | every change leaves a gap, and no QSync backend was found. In the controller it works: `n3_lcd_step` |
 | Last strip of 24 lines behind three of 72 | p50 3.18 to 3.85-4.05 ms: the decoder starts it late |
 | First 24 of the last 48 lines scaled early | p50 +258 µs, p95 the same |
 | One helper thread instead of two in the last strip | slower (row rendering), or no gain (sync and line loading) |
