@@ -2,7 +2,7 @@
 # Analog Low Latency Mode and LCD timing on Goggles N3
 
 How Low Latency Mode works, why, its limits, and what was measured. One Goggles N3 (`e3t_zv300`, firmware `01.00.0900`),
-NTSC cameras, 20 to 24 December 2026, unless a line says otherwise. **Live PAL video was never tested.** The full bench
+NTSC cameras, 20 to 25 December 2026, unless a line says otherwise. **Live PAL only came from a generator, never from a camera.** The full bench
 diary is in the history of this file (pull request 57, commit `8c9f919`).
 
 Labels as in [ENGINEERING_PLAYBOOK §1](ENGINEERING_PLAYBOOK.md): `[LIVE]` seen on the goggles, `[OFFLINE]` tested on a PC, `[MODEL]`
@@ -253,9 +253,74 @@ The camera and the LCD drift apart by 0.4 ms a minute, so a lock has to leave ro
 to the camera's rate `[MODEL]`. Off waits 13 to 16 ms on average; `exp_race` took 1 to 2 ms off that but hid and repeated two to three
 times as many fields, `exp_prestage_par` and `exp_disp_latest` were not faster.
 
+## Rough treatment
+
+`[LIVE]` 25 December 2026. The generator of the last section, now made to misbehave: Dual, F3, about 15 s a case, Ultra unless
+the table says otherwise. "Poor" is a field that the renderer does not take for locked video.
+
+| What the camera signal does | Fields | Lost | Poor | Not early |
+| --- | ---: | ---: | ---: | ---: |
+| Whole picture changes at random times, 17 to 120 ms apart | 900 | 0 | 0 | 0 |
+| Strong light on and off, every 6 fields | 960 | 0 | 0 | 0 |
+| every 2 fields (15 Hz) | 780 + 780 | 0 | 6 + 3 | 40 + 13 |
+| every field | 780 | 0 | 0 | 0 |
+| every 6 fields, and all of the signal, sync too, moves by 150 mV, up or down | 1860 | 0 | 0 | 0 |
+| Line rate 100 ppm too high, then too low, 40 s each | 4920 | 0 | 4 | 14 |
+| Line rate wanders by ±50 ppm in 10 s, or ±300 ppm in 5 s | 2460 | 0 | 0 | 0 |
+| One line too many every 60 fields | 1200 | 0 | 0 | 0 |
+| every 8 fields | 900 | 0 | 0 | 363 |
+| Line rate wanders by ±600 ppm in 5 s | 1200 | 3 | 684 | 833 |
+| by ±1000 ppm in 3 s, or ±3000 ppm in 1 s | 2040 | 4 | 1772 | 1946 |
+| ±300 ppm, light every 6 fields with 150 mV, and a line too many every 60 | 1560 | 0 | 261 | 347 |
+| the same in Standard | 1620 | 2 | 237 | - |
+
+- After every case Ultra was whole again, all fields early, within 1 to 3 s of a normal signal.
+- **The line rate has a limit.** The decoder holds its line period within ±250 ppm of the standard (`crystal_period`), as before. Up to a peak of ±300 ppm
+  nothing was lost, from ±500 ppm on it slips `[OFFLINE]`. There this version comes back later than pull request 57 did: 172 poor fields of 298
+  instead of 54, because the rule for the brightest light holds a slipped picture for a while. Changing that rule cost
+  up to 18 more poor fields in a recording of the real light, so it stays.
+- **At 15 Hz the dark phase could come out white.** Every 3 to 13 s two or three fields lost the line sync for that, and Ultra ran as Standard for 12 fields. In the bright
+  phase the sync pulse is outside the receiver's filter and the lines are kept at predicted places, but the line grid was still fitted again, each time to the same
+  old edges, and drifted by 2 us. Now it is fitted only to new edges `[OFFLINE]`: with noise added to the recordings, 307 poor fields of 15824 before and 23 now, and in the
+  recordings of the strongest light 29 of 93 before and 2 now. `[LIVE]` 3360 fields of the 15 Hz light with the fix: none poor. The table is from before it. The shift of 5 lines noted at first was the test log's own error.
+- The LCD's phase moved 8 times in these runs (1.1 to 2.0 ms), each time without losing Ultra. Nobody filmed the panel.
+- Afterwards, 5 minutes in Standard with the generator's picture: two returns to 60 Hz and new locks, the second with a link reset (an error in every frame). The user saw no black flicker at either.
+- **Filmed at 240 fps**, 134 s: moving bars and a row of 16 cells, one lit in each field, while the menu changed between Standard and Ultra. The screen never went dark, also not at
+  the three changes of mode and a repair of the panel's link. Steady Ultra, 38 s: 1 field shown twice. Steady Standard, 29 s: 3 fields missing at one hiccup.
+  **With the menu open in Standard** up to one field in six was skipped and the one before it shown twice, for about 10 s: drawing the menu takes several ms, more than Standard has to spare.
+- **Signal lost and back** `[LIVE]`: the receiver was tuned away from the transmitter by 6 to 30 MHz for 33 s, -20 to -73 dB, and back. Ultra ran as Standard from -65 dB on,
+  and all fields were early again about 10 s after the signal returned. This is no slowly fading signal: with the transmitter in the same house it never got weak enough for that.
+- A first run seemed to fail at ±50 ppm. That was the generator: every new setting of its clock's PLL kicked the signal. The rate now comes from lines a few samples
+  shorter or longer.
+
+## PAL
+
+`[LIVE]` 25 December 2026, the same generator with 625 lines at 50 Hz, black and white:
+
+| | Fields | Lost | First changed line at the VTX to its VSYNC |
+| --- | ---: | ---: | --- |
+| Ultra | 1500 | 0 | 32.5 ms (24 to 41) |
+| Standard | 1500 | 0 | 32.5 ms (24 to 38) |
+| Off | 1440 | 0 | 35.0 ms (26 to 43) |
+
+The LCD runs at 60 Hz, so every fifth field is shown twice and the delay changes by up to 16.7 ms. Ultra has no early start in PAL. A change
+from NTSC to PAL and back with Analog open took 2.2 and 2.3 s until the picture was steady. The LCD stays at 59.94 Hz for up to 45 s after NTSC has gone.
+
+**Colour.** Colour bars from the same generator, `burst%` as the receiver reports it. Colour turns on above 26 and then stays on down to 8.
+
+| Signal | `burst%` | Colour from a cold start |
+| --- | ---: | --- |
+| NTSC, standard colour | 34 | on |
+| PAL, standard colour | 22 | **off**, grey bars in all three modes |
+| PAL, colour 50 % stronger at the source | 31 to 32 | on in Ultra, Standard and Off: 1860 fields, none lost or poor |
+
+In recordings from the goggles with the stronger colour all eight bars have the right hue; the farthest value is red, 24 of 255 off in V `[OFFLINE]` decode of `[LIVE]` recordings.
+Our NTSC camera gives about 50 on the same scale, so part of the loss is in the generator's 8-bit DAC. Scaled by the generator's own
+NTSC to PAL ratio, a PAL camera like it would give about 32: on, with little to spare `[MODEL]`. If a real one shows grey, look at `burst%` first.
+
 ## Not tested, or open
 
-- `[OFFLINE]` Live PAL. Its strips, mode changes and I/Q cut points ran on synthetic signals only.
+- A PAL camera.
 - Opened from the goggles' own menu, only part of the list was seen: [AGENT_KT §7.2](AGENT_KT.md), item 7.
 - More than one N3. The register words and the DSI version are from a single unit.
 - About once a minute Ultra fell back for 0.2 s because the display queue was busy, before the rule that replaces a late surface.
