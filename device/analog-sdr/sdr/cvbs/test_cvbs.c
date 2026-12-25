@@ -1885,6 +1885,21 @@ static void test_strong_light(void)
         }
 }
 
+/* A strong light that stays: lines kept at predicted places are no new edges, and the grid must not be fitted to the old ones again and
+ * again. That moved the lines by 0.04 us here, and by 2 us in recordings of a 15 Hz strobe. */
+static void test_grid_waits(void)
+{
+    for (int pal = 0; pal < 2; pal++) {
+        gen_t g = { std_of(pal), 15.36e6, 24, 0.6, 0, 0 };
+        memset(&g_sc, 0, sizeof g_sc);
+        g_step = 22 * -2.5; g_step_at = pal ? 0.245 : 0.205; g_step_tau = 1.0; g_cut = -75;
+        run(&g, (long)((pal ? 0.55 : 0.45) * g.fs), step_field, 0);
+        g_step = g_cut = 0.0;
+        printf("%s light that stays: %d fields, lines moved by %.3f us\n", pal ? "PAL" : "NTSC", g_sc.n, g_sc.moved * (pal ? 64.0 : 63.556));
+        CHECK(g_sc.n >= 8 && g_sc.moved * 64 < 0.025, "the line grid waits for new edges");
+    }
+}
+
 /* The brightest light: the picture is white and the whole blanking interval is out of the filter, noise in its place. */
 static void test_blanking_gone(void)
 {
@@ -2092,6 +2107,7 @@ int main(int argc, char **argv)
     test_level_drift();
     test_light_step();
     test_strong_light();
+    test_grid_waits();
     test_blanking_gone();
     test_dc_lines();
     test_carrier();

@@ -957,6 +957,7 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
         d->locked = 0;
     }
     found = 0;
+    int edges = 0;
     for (int64_t lam = lo; lam <= hi; lam++) {
         const int i = (int)(lam - lo);
         const int valid = mj.st[i] == 1 &&
@@ -967,7 +968,7 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
         if (lam >= row_lam(d, 0) && lam < row_lam(d, d->rows))
             d->active_h_edges++;
         if (mj.cut[i]) d->cut_run++;
-        else { d->cut_run = 0; cvbs_grid_add(d, lam, mj.e[i]); }
+        else { d->cut_run = 0; cvbs_grid_add(d, lam, mj.e[i]); edges++; }
         last = lam;
         /* The porch and tip are already medians. Reject large, isolated
          * shifts and slew the black reference from the first valid line.
@@ -992,8 +993,9 @@ void cvbs_step(cvbs_t *d, const cvbs_view_t *v, cvbs_out_t *o)
     if (hi + 1 > d->lam_meas) d->lam_meas = hi + 1;
     PROF_ADD(1, tm);
     PROF_T(tf);
-    /* Keep the normal fit while tracking. Recovery uses the retained clock. */
-    if (!recovering && found >= 3) cvbs_grid_fit(d);
+    /* Keep the normal fit while tracking. Recovery uses the retained clock. Only for new edges: each fit moves the period,
+     * so with the lines of meas_cut alone the old edges bent the grid by 2 us in a bright field. */
+    if (!recovering && edges >= 3) cvbs_grid_fit(d);
     PROF_ADD(2, tf);
     if (k == 0) d->depth_f = d->depth;
     if (k == 0) d->nz_f = d->nz;
