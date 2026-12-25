@@ -2385,11 +2385,14 @@ int main(int argc, char **argv)
                 g_rc.aborts++;
                 staged.gen = 0; staged.done_y = 0;
             }
-            prestage_us += try_prestage_yuv(shm, ic.aspect_16_9, early ? beam_first_rows(shm, ic.aspect_16_9, ui_rows) : ui_rows, ion_va[pending_slot], &staged,
-                                            g_rc.surf >= 0 ? g_rc.gen : 0u, g_rc.slot);
+            prestage_us += try_prestage_yuv(shm, ic.aspect_16_9,
+                                            early ? beam_first_rows(shm, ic.aspect_16_9, ui_rows) : ui_rows,
+                                            ion_va[pending_slot], &staged, g_rc.surf >= 0 ? g_rc.gen : 0u, g_rc.slot);
             if (!early && !g_race.on && !g_dl.cap)
                 prestage_us += tail_follow(shm, last_commit, ic.aspect_16_9, ui_rows, ion_va[pending_slot], &staged);
-            if (early && staged.gen && staged.gen != beam.decided && staged.done_y == beam_first_rows(shm, ic.aspect_16_9, ui_rows) && staged.h == 240u && (staged.fmt & SHM3_FMT_FIELD)) {
+            if (early && staged.gen && staged.gen != beam.decided &&
+                staged.done_y == beam_first_rows(shm, ic.aspect_16_9, ui_rows) &&
+                staged.h == 240u && (staged.fmt & SHM3_FMT_FIELD)) {
                 sent = beam_send(shm, last_commit, &staged, disp_inst, plane, pending_slot, ion_va[pending_slot], &by_beam);
                 n3_lcd_trouble(beam.trouble);
                 prestage_us += by_beam.work;

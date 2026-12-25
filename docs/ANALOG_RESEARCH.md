@@ -2557,7 +2557,7 @@ Branch `feat/analog-latency-cpu-opt` (from v0.6.3). No VTX was connected: everyt
 | FM discriminator step 5: no carried dependency for tiles without a blanked sample (`n3_iq_lut_hold`) | on (output byte-identical) | — |
 | `parfor_dispatch`: three threads from 24 rows on (was 45) | on (output byte-identical) | — |
 | Decode thread and parfor helpers on Cores 1-2 (`0x6u`), parfor in two | off | `exp_dec_cores12` |
-| 8 decoder strips per field | off | `exp_strips8` |
+| 8 decoder strips per field | off (since 2026-12-24 on for NTSC in Low Latency Mode) | `exp_strips8` |
 | Pre-staging split over three cores | off | `exp_prestage_par` |
 
 ### 40.1 QUAD4R I/Q path: Core 0 contention, the hand-over chunk and the LUT step
@@ -2571,7 +2571,7 @@ Branch `feat/analog-latency-cpu-opt` (from v0.6.3). No VTX was connected: everyt
 
 - **The bug.** `parfor_dispatch` woke two helpers only for `rows >= 45` and one for 24-44 rows. NTSC with 8 strips gives 240 / 8 = **30 rows** a strip, PAL 288 / 8 = 36, and 6 strips give 40 (NTSC). Each per-strip parfor stage of the W3/W4 runs therefore ran on two threads, not three. The bench measured `dec_us` ~13 ms against 8.4 ms with 4 strips (§36.3), a ratio of **1.55**. Two threads instead of three on the parallel stages predict up to 1.5. §36.4 put the loss down to per-strip overhead, but this threshold explains most of it.
 - **Fix.** The helper count and the slices now come from `sdr/n3_parfor_plan.h`: below `N3_PARFOR_MIN_ROWS = 24` the caller runs alone, and from 24 rows (8 a slice) every core of the decode mask gets a slice: three threads on `7u`, two on `6u`. The slice edges are v0.6.3's (caller `[0, n/3)`, helpers `[n/3, 2n/3)` and `[2n/3, n)`; two-way `[0, n/2)` and `[n/2, n)`). The decoder gives the same bytes for any split (`test_cvbs_quality.c`, `parfor_reversed` / `parfor_tiny`), so the default 4-strip output does not change: 60- and 72-row strips already had two helpers. `[perf]` has a new field `par3=`, the parfor calls that ran on three threads (cumulative, like `par=`).
-- **8 strips stay opt-in (`exp_strips8`).** 8 strips are not byte-identical to 4: the H grid is refitted after every strip, so line positions move by a fraction of a sample (`test_cvbs.c` `test_strips`: within Y mean 0.1, max 6). They also have not been benched since the fix. `c.n_strips = g_strips8 ? CVBS_STRIPS_MAX : CVBS_STRIPS`. The golden hashes (`test_cvbs_quality.c`, 4 strips) are unchanged.
+- **8 strips stay opt-in (`exp_strips8`).** Since 2026-12-24 they are the default for NTSC in Low Latency Mode, see [ANALOG_LCD_TIMING.md](ANALOG_LCD_TIMING.md); this still holds elsewhere. 8 strips are not byte-identical to 4: the H grid is refitted after every strip, so line positions move by a fraction of a sample (`test_cvbs.c` `test_strips`: within Y mean 0.1, max 6). They also have not been benched since the fix. `c.n_strips = g_strips8 ? CVBS_STRIPS_MAX : CVBS_STRIPS`. The golden hashes (`test_cvbs_quality.c`, 4 strips) are unchanged.
 - **Tests [offline].** `tests/test_parfor_plan.py` compiles `par_helper_loop` and `parfor_dispatch` verbatim on host pthreads (futex replaced by a yield loop) for every row count 0-1080, on both masks. Every row runs exactly once. Row counts 23 / 24 / 30 / 36 / 44 / 45 / 72 run on 1 / 3 / 3 / 3 / 3 / 3 / 3 threads with `7u`, and on 1 / 2 / 2 / 2 / 2 / 2 / 2 with `6u`. Both helpers take the decode mask.
 
 ### 40.3 Pre-staging on three cores (`exp_prestage_par`, `n3_analog_disp.c`)

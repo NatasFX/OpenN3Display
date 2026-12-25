@@ -496,7 +496,8 @@ static void load_slice(int i0, int i1, int sl, void *ctx)
 typedef struct {
     cvbs_t *d; const cvbs_view_t *v; int64_t lo;
     double win;
-    double e[MEAS_MAX]; float tp[MEAS_MAX], bl[MEAS_MAX]; signed char st[MEAS_MAX], cut[MEAS_MAX]; float pb[MEAS_MAX];   /* -1 in a hole, 0, 1 found, 2 at its own level */
+    double e[MEAS_MAX]; float tp[MEAS_MAX], bl[MEAS_MAX]; signed char st[MEAS_MAX];   /* -1 in a hole, 0, 1 found, 2 at its own level */
+    signed char cut[MEAS_MAX]; float pb[MEAS_MAX];
 } meas_job_t;
 
 static void meas_slice(int i0, int i1, int sl, void *ctx)

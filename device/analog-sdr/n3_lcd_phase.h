@@ -32,8 +32,9 @@ _Static_assert(sizeof(n3_lcd_req) == 0x420, "N3 display timing ioctl size");
 #define N3_LCD_PHASE_MIN 2000.0
 #define N3_LCD_PHASE_MAX 6000.0
 #define N3_LCD_TARGET 3700.0
-/* Beam (n3_beam.h) counts from the end of the field instead: complete frames are pushed 3.3 ms after it, and Beam
- * sends the upper rows 3.1 ms before it. Below 1 ms the lower rows run out of time in the slowest fields. */
+/* Beam (n3_beam.h) counts from the end of the field instead: complete frames are pushed 3.3 ms after it. The
+ * lock aims for these; where the phase can move, beam_pace goes on from there. Below 1 ms the lower rows run out of time
+ * in the slowest fields. */
 #define N3_LCD_BEAM_MIN 1000.0
 #define N3_LCD_BEAM_MAX 7500.0
 #define N3_LCD_BEAM_TARGET 2500.0

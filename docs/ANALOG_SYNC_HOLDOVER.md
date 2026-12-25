@@ -61,7 +61,7 @@ weak-signal fades remain unmeasured.
   to be readable (`cvbs_carry_on`). If nothing stands out clearly enough, the
   usual search from nothing runs as before.
 
-`[REPLAY]` A recording in pit mode with noise added to its FM codes (the sync
+`[OFFLINE]` A recording in pit mode with noise added to its FM codes (the sync
 is 24 codes high), the decoder restarted at 12 places with 60 to 68 ms lost,
 time until the first field in its right place:
 
